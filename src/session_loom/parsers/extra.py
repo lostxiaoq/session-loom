@@ -297,3 +297,173 @@ def _parse_cursor_composer_blob(
         turns=turns,
     )
     return finalize_session(s)
+
+
+def parse_copilot_session(path: Path) -> Session | None:
+    """Parse GitHub Copilot Chat (VS Code chatSessions/*.json) or Copilot CLI (*.jsonl) sessions."""
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not raw:
+        return None
+
+    turns: list[Turn] = []
+    title = ""
+    session_id = path.stem
+    started_at = ""
+    updated_at = ""
+
+    if path.suffix.lower() == ".jsonl":
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            ts = normalize_timestamp(ev.get("timestamp"))
+            ev_type = str(ev.get("type") or "")
+            data = ev.get("data") if isinstance(ev.get("data"), dict) else ev
+            if ev_type in ("user.message", "user") or data.get("role") == "user":
+                txt = str(data.get("content") or data.get("text") or "").strip()
+                if txt:
+                    turns.append(Turn(index=0, role="user", timestamp=ts, text=txt))
+            elif ev_type in ("assistant.message", "assistant") or data.get("role") == "assistant":
+                txt = str(data.get("content") or data.get("text") or "").strip()
+                tcs: list[ToolCall] = []
+                for req in data.get("toolRequests") or data.get("tool_calls") or []:
+                    if isinstance(req, dict):
+                        tcs.append(
+                            make_tool_call(
+                                str(req.get("name") or "tool"),
+                                req.get("arguments") or req.get("input"),
+                                call_id=str(req.get("toolCallId") or req.get("id") or ""),
+                            )
+                        )
+                if txt or tcs:
+                    turns.append(
+                        Turn(
+                            index=0,
+                            role="assistant",
+                            timestamp=ts,
+                            text=txt,
+                            tool_calls=tcs,
+                            model=str(data.get("model") or ""),
+                        )
+                    )
+    else:
+        try:
+            doc = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(doc, dict):
+            return None
+        session_id = str(doc.get("sessionId") or path.stem)
+        title = str(doc.get("customTitle") or doc.get("title") or "")
+        started_at = normalize_timestamp(doc.get("creationDate"))
+        updated_at = normalize_timestamp(doc.get("lastMessageDate"))
+        for req in doc.get("requests") or []:
+            if not isinstance(req, dict):
+                continue
+            ts = normalize_timestamp(req.get("timestamp"))
+            msg = req.get("message")
+            user_txt = (
+                str(msg.get("text") or "").strip()
+                if isinstance(msg, dict)
+                else str(msg or "").strip()
+            )
+            if user_txt:
+                turns.append(Turn(index=0, role="user", timestamp=ts, text=user_txt))
+            resp_parts: list[str] = []
+            tcs: list[ToolCall] = []
+            for part in req.get("response") or []:
+                if isinstance(part, dict):
+                    kind = str(part.get("kind") or "")
+                    if kind == "toolInvocationSerialized":
+                        tcs.append(
+                            make_tool_call(
+                                str(part.get("toolId") or part.get("invocationMessage") or "tool"),
+                                part.get("toolSpecificData") or part.get("pastTenseMessage"),
+                            )
+                        )
+                    elif isinstance(part.get("value"), str) and part["value"].strip():
+                        resp_parts.append(part["value"].strip())
+                elif isinstance(part, str) and part.strip():
+                    resp_parts.append(part.strip())
+            if resp_parts or tcs:
+                turns.append(
+                    Turn(
+                        index=0,
+                        role="assistant",
+                        timestamp=ts,
+                        text="\n".join(resp_parts),
+                        tool_calls=tcs,
+                        model=str(req.get("modelId") or ""),
+                    )
+                )
+
+    if not turns:
+        return None
+    s = Session(
+        id=f"copilot:{session_id}",
+        agent="copilot",
+        source_path=str(path),
+        title=title,
+        started_at=started_at,
+        updated_at=updated_at,
+        turns=turns,
+    )
+    return finalize_session(s, path)
+
+
+def parse_continue_session(path: Path) -> Session | None:
+    """Parse Continue.dev local JSON session (`~/.continue/sessions/*.json`)."""
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+
+    turns: list[Turn] = []
+    for item in doc.get("history") or []:
+        if not isinstance(item, dict):
+            continue
+        msg = item.get("message") if isinstance(item.get("message"), dict) else item
+        role = str(msg.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        content = msg.get("content")
+        if isinstance(content, list):
+            parts = [
+                str(p.get("text") or "")
+                for p in content
+                if isinstance(p, dict) and p.get("type") == "text"
+            ]
+            txt = "\n".join(p for p in parts if p).strip()
+        else:
+            txt = str(content or "").strip()
+        if txt:
+            turns.append(Turn(index=0, role=role, text=txt))
+
+    if not turns:
+        return None
+    sid = str(doc.get("sessionId") or path.stem)
+    cwd = str(doc.get("workspaceDirectory") or "")
+    s = Session(
+        id=f"continue:{sid}",
+        agent="continue",
+        source_path=str(path),
+        title=str(doc.get("title") or ""),
+        cwd=cwd,
+        turns=turns,
+    )
+    return finalize_session(s, path)

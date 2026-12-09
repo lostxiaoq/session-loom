@@ -1,6 +1,6 @@
 # session-loom
 
-**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 10 of your AI coding agents, before your transcripts silently vanish after 30 days.**
+**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 12 of your AI coding agents, before your transcripts silently vanish after 30 days.**
 
 [![CI](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml/badge.svg)](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Try_in_Browser-3b82f6?style=flat)](https://lostxiaoq.github.io/session-loom/)
@@ -92,6 +92,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom pr-not
 # 14. Auto-configure session-loom MCP for Claude Code, Cursor, Codex, Gemini CLI & Antigravity
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom setup-mcp        # safe dry-run
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom setup-mcp --apply
+
+# 15. Native resume or cross-agent teleport a session (e.g. Claude -> Codex, with optional --copy / --exec)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom resume <session-id> --into codex --copy
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -107,16 +110,18 @@ curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install
 
 ---
 
-## Supported Coding Agents (10 Auto-Discovered)
+## Supported Coding Agents (12 Auto-Discovered)
 
 | Agent | Default Local Path | Tokens & Cache | Tools & Errors | Thinking |
 | :--- | :--- | :---: | :---: | :---: |
 | **Claude Code** | `~/.claude/projects/*/*.jsonl` | Yes | Yes | Yes |
 | **OpenAI Codex CLI** | `~/.codex/sessions/**/*.jsonl` | Yes | Yes | Yes |
 | **Cursor** | `Cursor/User/{global,workspace}Storage/**/state.vscdb` *(read-only)* | — | — | — |
+| **GitHub Copilot (CLI & VS Code Chat)** | `~/.copilot/session-state/*.jsonl` + `Code/User/workspaceStorage/*/chatSessions/*.json` | — | Yes | — |
 | **Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Yes | Yes | Yes |
 | **Gemini CLI** | `~/.gemini/tmp/**/chats/session-*.{jsonl,json}` | Yes | Yes | Yes |
 | **Cline / Roo Code** | `Code/User/globalStorage/saoudrizwan.claude-dev/tasks/*/api_conversation_history.json` | — | Yes | — |
+| **Continue.dev** | `~/.continue/sessions/*.json` | — | — | — |
 | **OpenCode** | `~/.local/share/opencode/storage/session/**/*.json` | Yes | Yes | — |
 | **Aider** | `.aider.chat.history.md` | — | — | — |
 | **Pi Coding Agent** | `~/.pi/**/sessions/**/*.jsonl` | Yes | Yes | Yes |
@@ -172,6 +177,7 @@ Exposed MCP tools (10 total):
 | `/` | Focus global cross-agent search |
 | `j` / `k` | Navigate sessions |
 | `h` | Open Cross-Agent Handoff modal (Markdown / XML / JSON + token budget slider) |
+| `r` | Copy native Resume or cross-agent Teleport command to clipboard |
 | `c` | Open Cross-Agent Session Diff / Compare modal |
 | `d` | Open `AGENTS.md` Project Memory Distiller |
 | `e` | Download standalone redacted HTML replay |

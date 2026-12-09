@@ -1,4 +1,4 @@
-"""Auto-discovery and dispatch across all 10 supported local AI coding agents."""
+"""Auto-discovery and dispatch across all 12 supported local AI coding agents."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ from pathlib import Path
 from ..models import Session
 from .claude import parse_claude_session
 from .codex import parse_codex_session
-from .extra import parse_aider_history, parse_cline_task, parse_cursor_vscdb
+from .extra import (
+    parse_aider_history,
+    parse_cline_task,
+    parse_continue_session,
+    parse_copilot_session,
+    parse_cursor_vscdb,
+)
 from .others import (
     parse_antigravity_session,
     parse_gemini_cli_session,
@@ -24,9 +30,11 @@ SUPPORTED_AGENTS = (
     "claude",
     "codex",
     "cursor",
+    "copilot",
     "antigravity",
     "gemini",
     "cline",
+    "continue",
     "opencode",
     "aider",
     "pi",
@@ -57,9 +65,11 @@ def default_agent_roots(home: Path | None = None) -> dict[str, Path]:
         "claude": base / ".claude" / "projects",
         "codex": base / ".codex" / "sessions",
         "cursor": cursor_root,
+        "copilot": base / ".copilot" / "session-state",
         "antigravity": base / ".gemini" / "antigravity" / "brain",
         "gemini": base / ".gemini" / "tmp",
         "cline": vscode_global / "saoudrizwan.claude-dev" / "tasks",
+        "continue": base / ".continue" / "sessions",
         "pi": base / ".pi",
         "hermes": base / ".hermes" / "state.db",
         "opencode": base / ".local" / "share" / "opencode" / "storage" / "session",
@@ -116,6 +126,24 @@ def discover_sources(
             if p.is_file():
                 yield DiscoveredSource("cline", p.parent)
 
+    if "copilot" in enabled:
+        cp_root = resolved["copilot"]
+        if cp_root.exists():
+            for p in sorted(cp_root.glob("*.jsonl")):
+                if p.is_file():
+                    yield DiscoveredSource("copilot", p)
+        # Also discover VS Code Copilot Chat workspace sessions
+        vscode_ws = resolved["cline"].parent.parent.parent / "workspaceStorage"
+        if vscode_ws.exists():
+            for p in sorted(vscode_ws.glob("*/chatSessions/*.json")):
+                if p.is_file():
+                    yield DiscoveredSource("copilot", p)
+
+    if "continue" in enabled and resolved["continue"].exists():
+        for p in sorted(resolved["continue"].glob("*.json")):
+            if p.is_file() and p.name != "sessions.json":
+                yield DiscoveredSource("continue", p)
+
     if "pi" in enabled and resolved["pi"].exists():
         for p in sorted(resolved["pi"].rglob("sessions/**/*.jsonl")):
             if p.is_file():
@@ -157,6 +185,12 @@ def parse_source(source: DiscoveredSource) -> list[Session]:
         return [s] if s else []
     if source.agent == "cline":
         s = parse_cline_task(source.path)
+        return [s] if s else []
+    if source.agent == "copilot":
+        s = parse_copilot_session(source.path)
+        return [s] if s else []
+    if source.agent == "continue":
+        s = parse_continue_session(source.path)
         return [s] if s else []
     if source.agent == "pi":
         s = parse_pi_session(source.path)

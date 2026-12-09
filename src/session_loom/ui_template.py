@@ -465,9 +465,11 @@ const AGENT_COLORS = {{
   claude: '#d97757',
   codex: '#10a37f',
   cursor: '#22c55e',
+  copilot: '#0ea5e9',
   antigravity: '#3b82f6',
   gemini: '#f59e0b',
   cline: '#14b8a6',
+  continue: '#8b5cf6',
   opencode: '#06b6d4',
   aider: '#eab308',
   pi: '#e11d48',
@@ -756,6 +758,7 @@ function renderSessionDetail() {{
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
+          <button class="btn" id="btn-copy-resume" title="Copy native resume or teleport command (r)">Resume (r)</button>
           <button class="btn" id="btn-export-html">Export HTML (e)</button>
           <button class="btn" id="btn-export-md">Export .md</button>
         </div>
@@ -789,6 +792,7 @@ function renderSessionDetail() {{
     openBlameModal(b.dataset.blame);
   }}));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
+  document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
   document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
   document.getElementById('btn-export-md').addEventListener('click', downloadMarkdown);
 
@@ -988,6 +992,23 @@ async function openBlameModal(filePath) {{
     document.getElementById('blame-modal').classList.remove('open');
     selectSession(btn.dataset.jump);
   }}));
+}}
+
+function copyResumeCommand() {{
+  const s = state.selectedSession;
+  if (!s) return;
+  const raw = s.id.includes(':') ? s.id.split(':').slice(1).join(':') : s.id;
+  let cmd = `session-loom resume "${{s.id}}"`;
+  if (s.agent === 'claude') cmd = `claude --resume "${{raw}}"`;
+  else if (s.agent === 'codex') cmd = `codex resume "${{raw}}"`;
+  const btn = document.getElementById('btn-copy-resume');
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(cmd).then(() => {{
+      if (btn) {{ const old = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = old, 1200); }}
+    }}).catch(() => window.prompt('Resume / Teleport command:', cmd));
+  }} else {{
+    window.prompt('Resume / Teleport command:', cmd);
+  }}
 }}
 
 function downloadReplayHtml() {{
@@ -1190,6 +1211,7 @@ document.addEventListener('keydown', e => {{
   else if (e.key === 'h') openHandoffModal();
   else if (e.key === 'd') openDistillModal();
   else if (e.key === 'c') openCompareModal();
+  else if (e.key === 'r') copyResumeCommand();
   else if (e.key === 'e') downloadReplayHtml();
   else if (e.key === 'j' || e.key === 'k') {{
     const items = Array.from(document.querySelectorAll('.s-item'));

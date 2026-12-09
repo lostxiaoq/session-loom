@@ -24,6 +24,7 @@ from .pr_notes import detect_git_context, generate_pr_notes
 from .redactor import redact_str
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
+from .teleport import build_resume_plan, copy_to_clipboard
 from .web import serve_ui
 
 
@@ -240,6 +241,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Actually write config changes (creates .session-loom.bak backups first).",
     )
     sp_smcp.add_argument("--json", action="store_true")
+
+    # resume (alias: teleport)
+    sp_res = sub.add_parser(
+        "resume",
+        aliases=["teleport"],
+        help="Print, copy, or launch a native resume or cross-agent teleport command for a session.",
+    )
+    sp_res.add_argument("session_id", nargs="?", help="Session ID or prefix (or pass --latest).")
+    sp_res.add_argument("--latest", action="store_true", help="Use the most recently updated session.")
+    sp_res.add_argument(
+        "--into",
+        choices=["claude", "codex", "gemini", "opencode", "aider", "clipboard"],
+        help="Target agent to teleport into (omit for native resume when supported).",
+    )
+    sp_res.add_argument("--budget", type=int, default=1400, help="Handoff token budget for cross-agent teleport.")
+    sp_res.add_argument("--copy", action="store_true", help="Copy command (or brief for --into clipboard) to clipboard.")
+    sp_res.add_argument("--exec", dest="execute", action="store_true", help="Launch the resume/teleport command immediately.")
+    sp_res.add_argument("--json", action="store_true")
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
@@ -639,6 +658,40 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(rep, indent=2, ensure_ascii=False))
             else:
                 print(format_setup_mcp_text(rep))
+            return 0
+
+        if args.command in ("resume", "teleport"):
+            import os
+            import subprocess
+
+            _ensure_indexed(store, no_sync=args.no_sync)
+            if args.latest or not args.session_id:
+                recent = store.list_sessions(limit=1)
+                if not recent:
+                    print("No indexed sessions found.", file=sys.stderr)
+                    return 1
+                sid = recent[0]["id"]
+            else:
+                sid = args.session_id
+            session = store.get_session(sid)
+            if session is None:
+                print(f"Session not found: {sid}", file=sys.stderr)
+                return 1
+            plan = build_resume_plan(session, into=args.into, token_budget=args.budget)
+            if args.copy or args.into == "clipboard":
+                payload = plan["handoff"] if (args.into == "clipboard" and plan["handoff"]) else plan["command"]
+                ok, tool = copy_to_clipboard(payload)
+                if not args.json:
+                    note = f"Copied to clipboard via {tool}." if ok else "Clipboard utility not found; printing below."
+                    print(note, file=sys.stderr)
+            if args.execute and plan["argv"]:
+                cwd = os.path.expanduser(plan["cwd"]) if plan["cwd"] else None
+                return subprocess.call(plan["argv"], cwd=cwd)
+            if args.json:
+                print(json.dumps(plan, indent=2, ensure_ascii=False))
+            else:
+                print(f"# Mode: {plan['mode']} ({plan['source_agent']} -> {plan['target_agent']})")
+                print(plan["command"])
             return 0
 
         if args.command == "mcp":

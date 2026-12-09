@@ -13,6 +13,8 @@ from session_loom.parsers.common import derive_title, infer_project_from_paths
 from session_loom.parsers.extra import (
     parse_aider_history,
     parse_cline_task,
+    parse_continue_session,
+    parse_copilot_session,
     parse_cursor_vscdb,
 )
 from session_loom.parsers.others import (
@@ -433,3 +435,78 @@ def test_title_boilerplate_stripping_and_project_inference() -> None:
         ]
     )
     assert proj == "payment-api"
+
+
+def test_parse_copilot_and_continue_sessions(tmp_path: Path) -> None:
+    # VS Code Copilot Chat JSON
+    cp_json = tmp_path / "cp1.json"
+    cp_json.write_text(
+        json.dumps(
+            {
+                "sessionId": "cp-vs-1",
+                "customTitle": "Refactor retry backoff",
+                "creationDate": 1765200000000,
+                "lastMessageDate": 1765200300000,
+                "requests": [
+                    {
+                        "timestamp": 1765200001000,
+                        "modelId": "copilot/claude-sonnet-4",
+                        "message": {"text": "Add jitter to exponential backoff in src/retry.ts"},
+                        "response": [
+                            {"value": "Updated src/retry.ts with full jitter."},
+                            {
+                                "kind": "toolInvocationSerialized",
+                                "toolId": "edit_file",
+                                "toolSpecificData": {"filePath": "src/retry.ts"},
+                            },
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cp = parse_copilot_session(cp_json)
+    assert cp is not None
+    assert cp.id == "copilot:cp-vs-1"
+    assert cp.title == "Refactor retry backoff"
+    assert cp.files_edited == ["src/retry.ts"]
+
+    # Copilot CLI JSONL
+    cp_cli = _write_jsonl(
+        tmp_path / "cp-cli-1.jsonl",
+        [
+            {"type": "user.message", "timestamp": "2026-12-09T10:00:00Z", "data": {"content": "Fix flake in tests"}},
+            {
+                "type": "assistant.message",
+                "timestamp": "2026-12-09T10:00:10Z",
+                "data": {"content": "Fixed timer mock", "model": "gpt-5"},
+            },
+        ],
+    )
+    cp2 = parse_copilot_session(cp_cli)
+    assert cp2 is not None
+    assert cp2.agent == "copilot"
+    assert cp2.turn_count == 2
+
+    # Continue.dev JSON
+    cont_f = tmp_path / "cont-1.json"
+    cont_f.write_text(
+        json.dumps(
+            {
+                "sessionId": "cont-99",
+                "title": "Optimize SQLite FTS query",
+                "workspaceDirectory": "/repo/search-api",
+                "history": [
+                    {"message": {"role": "user", "content": "Why is FTS5 slow on large tables?"}},
+                    {"message": {"role": "assistant", "content": "Use a two-phase CTE joining on rowid."}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cont = parse_continue_session(cont_f)
+    assert cont is not None
+    assert cont.id == "continue:cont-99"
+    assert cont.project == "search-api"
+    assert cont.turn_count == 2

@@ -28,6 +28,7 @@ from session_loom.pr_notes import generate_pr_notes
 from session_loom.redactor import redact_text
 from session_loom.setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from session_loom.store import SessionStore
+from session_loom.teleport import build_resume_plan
 from session_loom.web import make_handler
 
 
@@ -373,6 +374,27 @@ def test_card_svg_generates_valid_xml_in_dark_and_light_and_redacts(tmp_path: Pa
         assert "payment-api" in dark_svg
 
 
+def test_resume_native_and_cross_agent_teleport() -> None:
+    samples = build_sample_sessions()
+    claude_s = [s for s in samples if s.agent == "claude"][0]
+    codex_s = [s for s in samples if s.agent == "codex"][0]
+
+    nat_claude = build_resume_plan(claude_s)
+    assert nat_claude["mode"] == "native"
+    assert nat_claude["argv"] == ["claude", "--resume", "a91f4c20-8e31-41b2"]
+
+    nat_codex = build_resume_plan(codex_s)
+    assert nat_codex["mode"] == "native"
+    assert nat_codex["argv"] == ["codex", "resume", "019df41b-7c02-71a0"]
+
+    tele = build_resume_plan(claude_s, into="codex", token_budget=1200)
+    assert tele["mode"] == "teleport"
+    assert tele["target_agent"] == "codex"
+    assert tele["command"].startswith("codex ")
+    assert "[REDACTED:ANTHROPIC_KEY]" in tele["handoff"]
+    assert "sk-ant-api03-DemoSecretKey" not in tele["handoff"]
+
+
 def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
     fake_home = tmp_path / "home"
     claude_dir = fake_home / ".claude" / "projects" / "demo-proj"
@@ -388,7 +410,7 @@ def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
         rep = run_doctor(store, home=fake_home, vault_dir=vault)
         assert rep["version"]
         assert "claude" in rep["detected_agents"]
-        assert len(rep["agents"]) == 10
+        assert len(rep["agents"]) == 12
         assert rep["db_size_bytes"] > 0
         assert rep["claude_retention"]["at_risk_default_30d"] is True
 
@@ -447,7 +469,7 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/doctor", timeout=5) as r:
                 doc = json.loads(r.read().decode("utf-8"))
-                assert len(doc["agents"]) == 10
+                assert len(doc["agents"]) == 12
                 assert "claude_retention" in doc
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/card.svg?theme=dark", timeout=5) as r:
