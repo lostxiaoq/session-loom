@@ -10,7 +10,9 @@ from pathlib import Path
 
 from . import __version__
 from .analytics import compute_analytics
+from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
 from .diagnostics import diagnose_session
+from .distill import blame_file, distill_project_memory
 from .exporter import export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
@@ -114,6 +116,48 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp_diag.add_argument("session_id", help="Session ID or prefix.")
     sp_diag.add_argument("--json", action="store_true")
+
+    # blame
+    sp_blame = sub.add_parser(
+        "blame",
+        help="Show every coding session across all agents that edited or read a file ('why did this change?').",
+    )
+    sp_blame.add_argument("file", help="File path or filename substring (e.g. 'redis_lock.py').")
+    sp_blame.add_argument("--limit", type=int, default=20)
+    sp_blame.add_argument("--json", action="store_true")
+
+    # distill
+    sp_dist = sub.add_parser(
+        "distill",
+        help="Deterministically distill a project's multi-agent sessions into AGENTS.md / CLAUDE.md.",
+    )
+    sp_dist.add_argument("--project", required=True, help="Project name or substring.")
+    sp_dist.add_argument("--max-sessions", type=int, default=40)
+    sp_dist.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    sp_dist.add_argument("-o", "--output", type=Path, default=None)
+
+    # archive
+    sp_arch = sub.add_parser(
+        "archive",
+        help="Snapshot all indexed sessions into a permanent local vault immune to 30-day tool purges.",
+    )
+    sp_arch.add_argument("--vault", type=Path, default=None, help="Custom vault directory.")
+    sp_arch.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_arch.add_argument("--project", default=None)
+    sp_arch.add_argument("--json", action="store_true")
+
+    # guard
+    sp_guard = sub.add_parser(
+        "guard",
+        help="Audit Claude Code's 30-day silent transcript deletion risk (and optionally fix settings.json).",
+    )
+    sp_guard.add_argument(
+        "--fix",
+        action="store_true",
+        help="Set cleanupPeriodDays=3650 in ~/.claude/settings.json without touching other settings.",
+    )
+    sp_guard.add_argument("--days", type=int, default=3650, help="Retention days when using --fix.")
+    sp_guard.add_argument("--json", action="store_true")
 
     # ui
     sp_ui = sub.add_parser("ui", help="Launch the local interactive Web UI.")
@@ -313,6 +357,87 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print("No friction or token-waste anomalies detected.")
             for f in diag["findings"]:
                 print(f"  [{f['severity'].upper():7s}] {f['code']}: {f['title']} — {f['detail']}")
+            return 0
+
+        if args.command == "blame":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            res = blame_file(store, args.file, limit=args.limit)
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            if not res["matches"]:
+                print(f"No sessions found touching: {args.file}")
+                return 0
+            print(f"Sessions touching `{args.file}` ({res['total_matches']} found):")
+            for m in res["matches"]:
+                dt = (m["updated_at"] or "")[:16].replace("T", " ")
+                print(
+                    f"\n[{m['agent']:11s}] {dt} | {m['action'].upper():6s} | {m['session_id']} — {m['title']}"
+                )
+                print(f"  Paths: {', '.join(m['matched_paths'])}")
+                if m["why_prompt"]:
+                    print(f"  Why:   {m['why_prompt'].splitlines()[0][:140]}")
+                if m["outcome"]:
+                    print(f"  Result:{m['outcome'].splitlines()[0][:140]}")
+            return 0
+
+        if args.command == "distill":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            out = distill_project_memory(
+                store,
+                args.project,
+                max_sessions=args.max_sessions,
+                fmt=args.format,
+            )
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(out, encoding="utf-8")
+                print(f"Wrote distilled project memory to {args.output}")
+            else:
+                print(out)
+            return 0
+
+        if args.command == "archive":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            rep = archive_sessions(
+                store,
+                vault_dir=args.vault,
+                agent=args.agent,
+                project=args.project,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(
+                    f"Vault updated at {rep['vault_dir']}: "
+                    f"+{rep['archived_new']} new, {rep['updated']} updated, "
+                    f"{rep['unchanged']} unchanged ({rep['total_processed']} total)."
+                )
+            return 0
+
+        if args.command == "guard":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            if args.fix:
+                target = apply_claude_retention_fix(days=args.days)
+                if not args.json:
+                    print(f"Updated {target} -> cleanupPeriodDays = {args.days}")
+            audit = audit_claude_retention(store)
+            if args.json:
+                print(json.dumps(audit.to_dict(), indent=2, ensure_ascii=False))
+                return 0
+            status = "AT RISK (30-day default purge!)" if audit.at_risk_default_30d else "PROTECTED"
+            print(f"Claude Code Retention Status: {status}")
+            print(
+                f"  Settings: {audit.claude_settings_path} "
+                f"(cleanupPeriodDays={audit.cleanup_period_days or 'unset -> 30d default'})"
+            )
+            print(
+                f"  Claude sessions: {audit.claude_sessions_total} "
+                f"| Expiring within 7d: {audit.sessions_expiring_within_7d} "
+                f"| Oldest: {audit.oldest_claude_age_days}d "
+                f"| Vault backups: {audit.vault_archived_count}"
+            )
+            print(f"  Next step: {audit.recommendation}")
             return 0
 
         if args.command == "ui":

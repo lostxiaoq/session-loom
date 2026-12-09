@@ -1,4 +1,4 @@
-"""Editorial-grade zero-dependency Web UI template (live local server & static GitHub Pages demo)."""
+"""Hallmark-crafted zero-dependency Web UI (live localhost workbench & static GitHub Pages demo)."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ from typing import Any
 
 
 def render_app_html(*, demo_bundle: dict[str, Any] | None = None) -> str:
-    """Render the full interactive session-loom SPA.
+    """Render the interactive session-loom SPA.
 
     When `demo_bundle` is provided, embeds static sample sessions so the exact
-    same UI runs completely offline on GitHub Pages with zero backend.
+    same UI runs offline on GitHub Pages with File Blame, AGENTS.md Distiller,
+    Cross-Agent Handoff, Friction Radar, and CJK/FTS5 search.
     """
     embedded = ""
     if demo_bundle is not None:
@@ -24,75 +25,100 @@ def render_app_html(*, demo_bundle: dict[str, Any] | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>session-loom — Cross-Agent Coding Session Hub</title>
 <style>
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
 :root {{
-  --bg: #0c0e12;
-  --surface: #13161d;
-  --surface-2: #191d27;
-  --surface-hover: #202634;
-  --border: #252b38;
-  --border-strong: #343d50;
-  --text: #eceef4;
-  --text-2: #b4bccd;
-  --muted: #7a8399;
+  --bg: #0b0d11;
+  --surface: #12151c;
+  --surface-2: #181c26;
+  --surface-hover: #1f2533;
+  --border: #232937;
+  --border-strong: #353f54;
+  --text: #eef0f6;
+  --text-2: #b2bacb;
+  --muted: #788298;
   --accent: #3b82f6;
   --accent-soft: rgba(59, 130, 246, 0.14);
+  --focus-ring: rgba(59, 130, 246, 0.55);
   --ok: #10b981;
+  --ok-soft: rgba(16, 185, 129, 0.12);
   --err: #ef4444;
+  --err-soft: rgba(239, 68, 68, 0.10);
   --warn: #f59e0b;
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --warn-soft: rgba(245, 158, 11, 0.12);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
   --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }}
 html[data-theme="light"] {{
-  --bg: #f6f5f1;
+  --bg: #f6f4ef;
   --surface: #ffffff;
-  --surface-2: #f1efe9;
-  --surface-hover: #eae6dd;
-  --border: #e3dfd5;
-  --border-strong: #cfc9bc;
-  --text: #181a1f;
+  --surface-2: #f1eee7;
+  --surface-hover: #e8e3d9;
+  --border: #e1dcd1;
+  --border-strong: #cbc4b6;
+  --text: #17191e;
   --text-2: #414756;
-  --muted: #6f7687;
+  --muted: #6c7384;
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.10);
+  --focus-ring: rgba(37, 99, 235, 0.45);
+  --ok: #059669;
+  --ok-soft: rgba(5, 150, 105, 0.10);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.08);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.10);
   --shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
 }}
 * {{ box-sizing: border-box; }}
-html, body {{ height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.55 var(--font); -webkit-font-smoothing: antialiased; }}
+html, body {{
+  height: 100%; margin: 0; overflow-x: clip;
+  background: var(--bg); color: var(--text);
+  font: 13.5px/1.55 var(--font); -webkit-font-smoothing: antialiased;
+}}
 button, input, select {{ font: inherit; color: inherit; }}
-.app {{ display: grid; grid-template-rows: 54px 1fr; height: 100vh; overflow: hidden; }}
+button:focus-visible, input:focus-visible, select:focus-visible {{
+  outline: 2px solid var(--focus-ring); outline-offset: 2px;
+}}
+button:active {{ transform: translateY(0.5px); }}
+button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
+
+.app {{ display: grid; grid-template-rows: auto auto 1fr; height: 100vh; overflow: hidden; }}
 
 /* Topbar */
 .topbar {{
-  display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  display: flex; align-items: center; gap: 10px; padding: 9px 16px;
   background: var(--surface); border-bottom: 1px solid var(--border);
-  z-index: 10;
+  z-index: 10; min-width: 0;
 }}
-.brand {{ display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 14.5px; letter-spacing: -0.02em; white-space: nowrap; cursor: pointer; }}
+.brand {{
+  display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px;
+  letter-spacing: -0.02em; white-space: nowrap; cursor: pointer;
+}}
 .brand-mark {{
   width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
-  background: var(--text); color: var(--bg); font-family: var(--mono); font-size: 12px; font-weight: 800;
+  background: var(--text); color: var(--bg); font-family: var(--mono); font-size: 11.5px; font-weight: 800;
 }}
 .demo-badge {{
-  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
-  border: 1px solid rgba(59,130,246,0.3);
+  border: 1px solid rgba(59,130,246,0.3); white-space: nowrap;
 }}
-.search-wrap {{ position: relative; flex: 1; max-width: 520px; }}
+.search-wrap {{ position: relative; flex: 1; min-width: 140px; max-width: 480px; }}
 .search-wrap input {{
   width: 100%; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 52px 6px 12px; font-size: 13px; outline: none;
+  border-radius: 8px; padding: 6px 42px 6px 11px; font-size: 13px;
   transition: border-color .15s;
 }}
-.search-wrap input:focus {{ border-color: var(--accent); }}
+.search-wrap input:focus {{ border-color: var(--accent); outline: none; }}
 .kbd-hint {{
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   font-family: var(--mono); font-size: 11px; color: var(--muted);
-  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; pointer-events: none;
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; pointer-events: none;
 }}
-.top-actions {{ display: flex; align-items: center; gap: 6px; margin-left: auto; }}
+.top-actions {{ display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: nowrap; }}
 .btn {{
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 5px;
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
   border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 600;
   cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s;
@@ -101,9 +127,30 @@ button, input, select {{ font: inherit; color: inherit; }}
 .btn.primary {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
 .btn.primary:hover {{ filter: brightness(1.08); }}
 .btn.active {{ border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }}
+.btn.shield-warn {{ border-color: rgba(245,158,11,0.5); color: var(--warn); background: var(--warn-soft); }}
+.btn.shield-ok {{ border-color: rgba(16,185,129,0.45); color: var(--ok); background: var(--ok-soft); }}
+
+/* Demo quick-try strip (only shown in static demo) */
+.demo-strip {{
+  display: none; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2);
+}}
+.demo-strip.visible {{ display: flex; }}
+.demo-strip strong {{ color: var(--text); font-weight: 650; }}
+.try-pill {{
+  font-family: var(--mono); font-size: 11.5px; padding: 3px 9px; border-radius: 6px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  cursor: pointer; white-space: nowrap;
+}}
+.try-pill:hover {{ border-color: var(--accent); color: var(--accent); }}
+.gh-link {{
+  margin-left: auto; font-weight: 650; color: var(--accent); text-decoration: none; white-space: nowrap;
+}}
+.gh-link:hover {{ text-decoration: underline; }}
 
 /* Workspace Grid */
-.workspace {{ display: grid; grid-template-columns: 356px 1fr; min-height: 0; }}
+.workspace {{ display: grid; grid-template-columns: 356px minmax(0, 1fr); min-height: 0; }}
 .sidebar {{
   display: flex; flex-direction: column; min-height: 0;
   background: var(--surface); border-right: 1px solid var(--border);
@@ -115,8 +162,9 @@ button, input, select {{ font: inherit; color: inherit; }}
 .chip {{
   font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
-  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
 }}
+.chip:hover {{ border-color: var(--border-strong); }}
 .chip .dot {{ width: 7px; height: 7px; border-radius: 50%; }}
 .chip.active {{ border-color: var(--accent); color: var(--text); background: var(--accent-soft); }}
 .list-meta {{
@@ -125,7 +173,7 @@ button, input, select {{ font: inherit; color: inherit; }}
 }}
 .session-list {{ flex: 1; overflow-y: auto; padding: 6px; }}
 .s-item {{
-  padding: 10px 10px; border-radius: 9px; cursor: pointer; margin-bottom: 3px;
+  padding: 10px; border-radius: 9px; cursor: pointer; margin-bottom: 3px;
   border: 1px solid transparent; transition: background .1s, border-color .1s;
 }}
 .s-item:hover {{ background: var(--surface-2); }}
@@ -133,27 +181,31 @@ button, input, select {{ font: inherit; color: inherit; }}
 .s-row1 {{ display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }}
 .agent-tag {{
   font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-  padding: 1px 6px; border-radius: 4px; color: #fff;
+  padding: 1px 6px; border-radius: 4px; color: #fff; white-space: nowrap;
 }}
 .s-proj {{ font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }}
-.s-time {{ font-family: var(--mono); font-size: 10.5px; color: var(--muted); }}
+.s-time {{ font-family: var(--mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; }}
 .s-title {{ font-size: 13px; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }}
-.s-stats {{ display: flex; gap: 10px; margin-top: 5px; font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }}
+.s-stats {{ display: flex; gap: 10px; margin-top: 5px; font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex-wrap: wrap; }}
 .s-err {{ color: var(--err); font-weight: 700; }}
 .hit-snippet {{
   margin-top: 5px; font-size: 11.5px; color: var(--text-2); line-height: 1.4;
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px;
+  overflow-wrap: anywhere;
 }}
 .hit-snippet mark {{ background: rgba(245, 158, 11, 0.28); color: var(--text); padding: 0 2px; border-radius: 3px; }}
 
 /* Main Pane */
-.main {{ overflow-y: auto; padding: 20px 26px 56px; min-height: 0; }}
+.main {{ overflow-y: auto; padding: 20px 26px 56px; min-height: 0; min-width: 0; }}
 .detail-head {{ border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }}
 .detail-top {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }}
-.detail-title {{ margin: 6px 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; }}
+.detail-title {{
+  margin: 6px 0 4px; font-size: 20px; font-weight: 700; font-style: normal;
+  letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; min-width: 0;
+}}
 .detail-sub {{ font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }}
 .kpi-grid {{
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
   gap: 8px; margin: 14px 0;
 }}
 .kpi {{
@@ -162,28 +214,33 @@ button, input, select {{ font: inherit; color: inherit; }}
 .kpi .k {{ font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
 .kpi .v {{ font-size: 17px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }}
 
-/* Waterfall Sparkline */
+/* Waterfall & Radar Cards */
 .chart-card {{
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
   padding: 10px 14px; margin-bottom: 14px;
 }}
-.chart-head {{ display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; }}
+.chart-head {{ display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-bottom: 6px; }}
 .chart-svg {{ width: 100%; height: 68px; display: block; }}
 
 /* Filter bar inside detail */
 .detail-bar {{ display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }}
 .tab-btn {{
   padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer;
+  background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
 }}
+.tab-btn:hover {{ border-color: var(--border-strong); }}
 .tab-btn.active {{ border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }}
-.files-strip {{
-  display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
-}}
+
+/* Interactive File Blame pills */
+.files-strip {{ display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }}
+.files-label {{ font-size: 11px; color: var(--muted); margin-right: 2px; }}
 .file-pill {{
-  font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 5px;
+  font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 5px;
   background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
+  cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s;
 }}
+.file-pill:hover {{ border-color: var(--accent); color: var(--text); background: var(--accent-soft); }}
 .file-pill.edited {{ border-color: rgba(16,185,129,0.45); color: var(--ok); }}
 
 /* Turns */
@@ -194,7 +251,7 @@ button, input, select {{ font: inherit; color: inherit; }}
 .turn.user {{ border-left: 3px solid var(--accent); }}
 .turn.assistant {{ border-left: 3px solid var(--ok); }}
 .turn.highlighted {{ box-shadow: 0 0 0 2px var(--warn); }}
-.turn-head {{ display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; font-family: var(--mono); }}
+.turn-head {{ display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; font-family: var(--mono); }}
 .turn-role {{ font-weight: 700; text-transform: uppercase; color: var(--text); letter-spacing: .04em; }}
 .turn-body {{ margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; color: var(--text); }}
 details.think {{
@@ -208,48 +265,74 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
   padding: 7px 10px; font-family: var(--mono); font-size: 12px;
 }}
-.tc.err {{ border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.06); }}
-.tc-top {{ display: flex; align-items: center; gap: 8px; }}
+.tc.err {{ border-color: rgba(239,68,68,0.55); background: var(--err-soft); }}
+.tc-top {{ display: flex; align-items: center; gap: 8px; min-width: 0; }}
 .tc-kind {{
   font-size: 9.5px; font-weight: 700; text-transform: uppercase; padding: 1px 5px;
-  border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap;
 }}
-.tc-name {{ font-weight: 700; color: var(--accent); }}
-.tc-arg {{ color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }}
+.tc-name {{ font-weight: 700; color: var(--accent); white-space: nowrap; }}
+.tc-arg {{ color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }}
 .tc-out {{
   margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border);
   color: var(--text-2); white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow: auto;
 }}
 
 /* Analytics Dashboard */
-.analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }}
-.card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }}
-.card h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }}
-.bar-row {{ display: grid; grid-template-columns: 112px 1fr 78px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }}
+.analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }}
+.card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }}
+.card h3 {{ margin: 0 0 10px; font-size: 12.5px; font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }}
+.bar-row {{
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) 82px;
+  align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px;
+}}
+.bar-row.clickable {{ cursor: pointer; padding: 3px 4px; border-radius: 6px; }}
+.bar-row.clickable:hover {{ background: var(--surface-2); }}
 .bar-track {{ height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }}
 .bar-fill {{ height: 100%; border-radius: 999px; }}
-.bar-val {{ font-family: var(--mono); text-align: right; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }}
+.bar-val {{ font-family: var(--mono); text-align: right; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+
+/* Shield Banner */
+.shield-banner {{
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 15px; border-radius: 10px; margin-top: 14px;
+  border: 1px solid rgba(245,158,11,0.45); background: var(--warn-soft);
+}}
+.shield-banner.ok {{ border-color: rgba(16,185,129,0.45); background: var(--ok-soft); }}
+
+/* Blame cards */
+.blame-card {{
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px;
+  padding: 11px 13px; margin-bottom: 10px;
+}}
+.blame-card-head {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }}
+.blame-why {{ font-size: 12.5px; color: var(--text); margin: 4px 0; }}
+.blame-out {{ font-size: 12px; color: var(--text-2); margin: 4px 0 0; font-family: var(--mono); }}
 
 /* Modal */
 .modal-backdrop {{
-  position: fixed; inset: 0; background: rgba(0,0,0,0.62); display: none;
-  place-items: center; z-index: 50; padding: 20px;
+  position: fixed; inset: 0; background: rgba(0,0,0,0.64); display: none;
+  place-items: center; z-index: 50; padding: 18px;
 }}
 .modal-backdrop.open {{ display: grid; }}
 .modal {{
-  width: min(820px, 100%); max-height: 86vh; display: flex; flex-direction: column;
+  width: min(840px, 100%); max-height: 86vh; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
   box-shadow: var(--shadow); overflow: hidden;
 }}
-.modal-head {{ display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }}
-.modal-controls {{ display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }}
+.modal-head {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }}
+.modal-controls {{ display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }}
 .modal-body {{ padding: 14px 16px; overflow: auto; flex: 1; }}
 .modal-body pre {{ margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; }}
 
-.empty {{ text-align: center; padding: 64px 20px; color: var(--muted); }}
+.empty {{ text-align: center; padding: 56px 20px; color: var(--muted); }}
 @media (max-width: 860px) {{
+  .topbar {{ flex-wrap: wrap; }}
+  .search-wrap {{ order: 3; max-width: 100%; flex-basis: 100%; }}
   .workspace {{ grid-template-columns: 1fr; }}
-  .sidebar {{ max-height: 42vh; border-right: 0; border-bottom: 1px solid var(--border); }}
+  .sidebar {{ max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--border); }}
+  .main {{ padding: 14px 14px 48px; }}
+  .top-actions .hide-sm {{ display: none; }}
 }}
 </style>
 </head>
@@ -262,38 +345,49 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <span class="demo-badge" id="mode-badge" style="display:none">Live Demo</span>
     </div>
     <div class="search-wrap">
-      <input id="global-search" type="search" placeholder="Search across all agents, files, errors, or CJK keywords…" autocomplete="off" />
+      <input id="global-search" type="search" placeholder="Search across 10 agents, files, errors, or CJK keywords…" autocomplete="off" />
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
+      <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill AGENTS.md</button>
       <button class="btn" id="btn-stats">Analytics</button>
-      <button class="btn" id="btn-sync">Sync</button>
+      <button class="btn hide-sm" id="btn-sync">Sync</button>
       <button class="btn" id="btn-theme" title="Toggle theme (t)">Theme</button>
     </div>
   </header>
+
+  <div class="demo-strip" id="demo-strip">
+    <strong>Try in 1 click:</strong>
+    <button class="try-pill" id="try-blame">Why did redis_lock.py change?</button>
+    <button class="try-pill" id="try-distill">Distill payment-api → AGENTS.md</button>
+    <button class="try-pill" id="try-cjk">Search CJK "两阶段"</button>
+    <button class="try-pill" id="try-handoff">Preview Auto-Redacted Handoff</button>
+    <a class="gh-link" href="https://github.com/lostxiaoq/session-loom" target="_blank" rel="noopener">★ Star on GitHub →</a>
+  </div>
 
   <div class="workspace">
     <aside class="sidebar">
       <div class="agent-chips" id="agent-chips"></div>
       <div class="list-meta">
         <span id="list-count">Loading…</span>
-        <span style="font-family:var(--mono)">j/k · h · e</span>
+        <span style="font-family:var(--mono)">j/k · h · d · e</span>
       </div>
       <div class="session-list" id="session-list"></div>
     </aside>
     <main class="main" id="main-pane">
-      <div class="empty">Select a session to inspect its timeline, token waterfall, tool trace, or generate a cross-agent handoff.</div>
+      <div class="empty">Select a session to inspect its timeline, token waterfall, file blame, or generate a cross-agent handoff.</div>
     </main>
   </div>
 </div>
 
+<!-- Handoff Modal -->
 <div class="modal-backdrop" id="handoff-modal">
   <div class="modal">
     <div class="modal-head">
       <strong>Cross-Agent Handoff Brief (Auto-Redacted)</strong>
       <div style="display:flex;gap:8px">
-        <button class="btn primary" id="btn-copy-handoff">Copy to Clipboard</button>
-        <button class="btn" id="btn-close-modal">Close</button>
+        <button class="btn primary" id="btn-copy-handoff">Copy Brief</button>
+        <button class="btn" data-close="handoff-modal">Close</button>
       </div>
     </div>
     <div class="modal-controls">
@@ -310,6 +404,37 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       </label>
     </div>
     <div class="modal-body"><pre id="handoff-text"></pre></div>
+  </div>
+</div>
+
+<!-- Distill AGENTS.md Modal -->
+<div class="modal-backdrop" id="distill-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>Distill Project Memory → AGENTS.md</strong>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" id="btn-copy-distill">Copy AGENTS.md</button>
+        <button class="btn" data-close="distill-modal">Close</button>
+      </div>
+    </div>
+    <div class="modal-controls">
+      <label style="font-size:12px;color:var(--muted)">Project:
+        <select id="distill-proj" class="btn" style="padding:3px 8px"></select>
+      </label>
+      <span style="font-size:12px;color:var(--muted)">Deterministic extraction across all coding agents — zero LLM API cost.</span>
+    </div>
+    <div class="modal-body"><pre id="distill-text"></pre></div>
+  </div>
+</div>
+
+<!-- File Blame ("Why did this file change?") Modal -->
+<div class="modal-backdrop" id="blame-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="blame-title">File History Across Agents</strong>
+      <button class="btn" data-close="blame-modal">Close</button>
+    </div>
+    <div class="modal-body" id="blame-body"></div>
   </div>
 </div>
 
@@ -332,6 +457,7 @@ const demoEl = document.getElementById('loom-demo-bundle');
 const DEMO = demoEl ? JSON.parse(demoEl.textContent) : null;
 if (DEMO) {{
   document.getElementById('mode-badge').style.display = 'inline-block';
+  document.getElementById('demo-strip').classList.add('visible');
   document.getElementById('btn-sync').style.display = 'none';
 }}
 
@@ -339,13 +465,14 @@ const state = {{
   sessions: [],
   hits: null,
   stats: null,
+  guard: null,
   agentFilter: '',
   query: '',
   selectedId: null,
   selectedSession: null,
   highlightTurn: null,
   turnFilter: 'all',
-  view: 'session', // 'session' | 'analytics'
+  view: 'session',
 }};
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
@@ -367,6 +494,18 @@ async function apiGet(path) {{
 function demoApi(path) {{
   const u = new URL(path, 'http://local');
   if (u.pathname === '/api/stats') return DEMO.stats;
+  if (u.pathname === '/api/guard') return DEMO.guard;
+  if (u.pathname === '/api/distill') {{
+    const proj = u.searchParams.get('project') || Object.keys(DEMO.distills || {{}})[0] || '';
+    return {{ project: proj, content: (DEMO.distills && DEMO.distills[proj]) || 'No distilled memory.' }};
+  }}
+  if (u.pathname === '/api/blame') {{
+    const fq = (u.searchParams.get('file') || '').toLowerCase();
+    for (const [k, v] of Object.entries(DEMO.blames || {{}})) {{
+      if (k.toLowerCase() === fq || k.toLowerCase().includes(fq)) return v;
+    }}
+    return {{ query: fq, total_matches: 0, matches: [] }};
+  }}
   if (u.pathname === '/api/sessions') {{
     const ag = u.searchParams.get('agent') || '';
     return DEMO.sessions
@@ -496,15 +635,15 @@ function renderTokenWaterfall(turns) {{
     return `
       <g>
         <title>Turn #${{p.idx+1}}: ${{fmtTok(p.total)}} tok (${{fmtTok(p.cached)}} cache read)</title>
-        <rect x="${{x.toFixed(1)}}" y="${{(62 - hTot).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hTot.toFixed(1)}}" rx="2" fill="#3b82f6" opacity="0.85" />
-        ${{hCache > 0 ? `<rect x="${{x.toFixed(1)}}" y="${{(62 - hCache).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hCache.toFixed(1)}}" rx="2" fill="#10b981" opacity="0.9" />` : ''}}
+        <rect x="${{x.toFixed(1)}}" y="${{(62 - hTot).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hTot.toFixed(1)}}" rx="2" fill="var(--accent)" opacity="0.85" />
+        ${{hCache > 0 ? `<rect x="${{x.toFixed(1)}}" y="${{(62 - hCache).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hCache.toFixed(1)}}" rx="2" fill="var(--ok)" opacity="0.9" />` : ''}}
       </g>`;
   }}).join('');
   return `
     <div class="chart-card">
       <div class="chart-head">
         <span>Turn-by-Turn Token & Cache Waterfall (Peak: ${{fmtTok(maxVal)}})</span>
-        <span><span style="color:#3b82f6">■</span> Total &nbsp;<span style="color:#10b981">■</span> Cache Read</span>
+        <span><span style="color:var(--accent)">■</span> Total &nbsp;<span style="color:var(--ok)">■</span> Cache Read</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${{w}} 66" preserveAspectRatio="none">${{bars}}</svg>
     </div>`;
@@ -518,8 +657,8 @@ function renderSessionDetail() {{
     return;
   }}
   const filesHtml = [
-    ...(s.files_edited || []).map(f => `<span class="file-pill edited">✎ ${{esc(f)}}</span>`),
-    ...(s.files_read || []).filter(f => !(s.files_edited||[]).includes(f)).slice(0, 8).map(f => `<span class="file-pill">◦ ${{esc(f)}}</span>`),
+    ...(s.files_edited || []).map(f => `<button class="file-pill edited" data-blame="${{esc(f)}}" title="Click to trace why this file changed across all agents">✎ ${{esc(f)}}</button>`),
+    ...(s.files_read || []).filter(f => !(s.files_edited||[]).includes(f)).slice(0, 8).map(f => `<button class="file-pill" data-blame="${{esc(f)}}" title="Click to trace sessions referencing this file">◦ ${{esc(f)}}</button>`),
   ].join('');
 
   const filteredTurns = (s.turns || []).filter(t => {{
@@ -558,7 +697,7 @@ function renderSessionDetail() {{
   pane.innerHTML = `
     <div class="detail-head">
       <div class="detail-top">
-        <div>
+        <div style="min-width:0;flex:1">
           <span class="agent-tag" style="background:${{agentColor(s.agent)}}">${{esc(s.agent)}}</span>
           <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-left:8px">${{esc(s.id)}}</span>
           <h1 class="detail-title">${{esc(s.title)}}</h1>
@@ -584,7 +723,7 @@ function renderSessionDetail() {{
       </div>
       ${{s.diagnostics && s.diagnostics.findings && s.diagnostics.findings.length ? `<div class="chart-card" style="border-color:rgba(245,158,11,0.45)"><div class="chart-head"><span style="color:var(--warn);font-weight:700">Friction Radar (${{s.diagnostics.findings.length}} finding${{s.diagnostics.findings.length>1?'s':''}})</span><span>Grade ${{esc(s.diagnostics.grade)}} (${{s.diagnostics.score}}/100)</span></div>${{s.diagnostics.findings.map(f => `<div style="font-size:12px;margin-top:4px"><strong style="color:${{f.severity==='high'?'var(--err)':'var(--warn)'}}">${{esc(f.title)}}</strong> — <span style="color:var(--text-2)">${{esc(f.detail)}}</span></div>`).join('')}}</div>` : ''}}
       ${{renderTokenWaterfall(s.turns || [])}}
-      ${{filesHtml ? `<div class="files-strip">${{filesHtml}}</div>` : ''}}
+      ${{filesHtml ? `<div class="files-strip"><span class="files-label">Files (click for cross-agent blame):</span>${{filesHtml}}</div>` : ''}}
       <div class="detail-bar">
         <button class="tab-btn ${{state.turnFilter==='all'?'active':''}}" data-tf="all">All Turns (${{s.turn_count}})</button>
         <button class="tab-btn ${{state.turnFilter==='user'?'active':''}}" data-tf="user">User Prompts</button>
@@ -599,6 +738,9 @@ function renderSessionDetail() {{
     state.turnFilter = b.dataset.tf;
     renderSessionDetail();
   }}));
+  pane.querySelectorAll('[data-blame]').forEach(b => b.addEventListener('click', () => {{
+    openBlameModal(b.dataset.blame);
+  }}));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
 
@@ -611,17 +753,29 @@ function renderSessionDetail() {{
 async function renderAnalytics() {{
   state.view = 'analytics';
   document.getElementById('btn-stats').classList.add('active');
-  const data = await apiGet('/api/stats');
+  const [data, guard] = await Promise.all([apiGet('/api/stats'), apiGet('/api/guard')]);
   state.stats = data;
+  state.guard = guard;
   const pane = document.getElementById('main-pane');
   const maxAg = Math.max(1, ...(data.by_agent||[]).map(a => a.sessions));
   const maxPr = Math.max(1, ...(data.by_project||[]).map(p => p.sessions));
   const maxFile = Math.max(1, ...(data.top_edited_files||[]).map(f => f.sessions));
 
+  const shieldHtml = guard ? `
+    <div class="shield-banner ${{guard.at_risk_default_30d ? '' : 'ok'}}">
+      <div style="min-width:0;flex:1">
+        <strong style="color:${{guard.at_risk_default_30d ? 'var(--warn)' : 'var(--ok)'}}">
+          ${{guard.at_risk_default_30d ? '30-Day Silent Purge Shield: At Risk' : '30-Day Silent Purge Shield: Protected'}}
+        </strong>
+        <div style="font-size:12px;color:var(--text-2);margin-top:2px">${{esc(guard.recommendation)}}</div>
+      </div>
+      ${{!DEMO ? '<button class="btn primary" id="btn-archive-now">Archive All to Local Vault</button>' : ''}}
+    </div>` : '';
+
   pane.innerHTML = `
     <div class="detail-head">
       <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
-      <div class="detail-sub">Unified local telemetry across Claude Code, Codex, Antigravity, Gemini CLI, Pi, Hermes & OpenCode.</div>
+      <div class="detail-sub">Unified local telemetry across 10 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
       <div class="kpi-grid">
         <div class="kpi"><div class="k">Sessions</div><div class="v">${{data.total_sessions}}</div></div>
         <div class="kpi"><div class="k">Total Turns</div><div class="v">${{fmtTok(data.total_turns)}}</div></div>
@@ -630,6 +784,7 @@ async function renderAnalytics() {{
         <div class="kpi"><div class="k">Cache Hit</div><div class="v">${{Math.round((data.usage.cache_hit_ratio||0)*100)}}%</div></div>
         <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${{(data.estimated_cost_usd||0).toFixed(2)}}</div></div>
       </div>
+      ${{shieldHtml}}
     </div>
     <div class="analytics-grid">
       <div class="card">
@@ -642,24 +797,41 @@ async function renderAnalytics() {{
           </div>`).join('')}}
       </div>
       <div class="card">
-        <h3>Top Projects (Multi-Agent)</h3>
+        <h3>Top Projects (Click to Distill)</h3>
         ${{(data.by_project||[]).slice(0, 8).map(p => `
-          <div class="bar-row">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${{esc(p.project)}} (${{p.agents.join(', ')}})">${{esc(p.project)}}</span>
+          <div class="bar-row clickable" data-distill-proj="${{esc(p.project)}}" title="Click to distill AGENTS.md for ${{esc(p.project)}}">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(p.project)}}</span>
             <div class="bar-track"><div class="bar-fill" style="width:${{(p.sessions/maxPr*100).toFixed(1)}}%;background:var(--accent)"></div></div>
             <span class="bar-val">${{p.sessions}} · ${{p.agents.length}}ag</span>
           </div>`).join('')}}
       </div>
       <div class="card">
-        <h3>Most Edited Files</h3>
+        <h3>Most Edited Files (Click for Blame)</h3>
         ${{(data.top_edited_files||[]).slice(0, 8).map(f => `
-          <div class="bar-row">
-            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${{esc(f.file)}}">${{esc(f.file.split('/').slice(-2).join('/'))}}</span>
+          <div class="bar-row clickable" data-blame-file="${{esc(f.file)}}" title="Click to see why ${{esc(f.file)}} changed across agents">
+            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(f.file.split('/').slice(-2).join('/'))}}</span>
             <div class="bar-track"><div class="bar-fill" style="width:${{(f.sessions/maxFile*100).toFixed(1)}}%;background:var(--ok)"></div></div>
             <span class="bar-val">${{f.sessions}} sess</span>
           </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}}
       </div>
     </div>`;
+
+  pane.querySelectorAll('[data-distill-proj]').forEach(el => el.addEventListener('click', () => {{
+    openDistillModal(el.dataset.distillProj);
+  }}));
+  pane.querySelectorAll('[data-blame-file]').forEach(el => el.addEventListener('click', () => {{
+    openBlameModal(el.dataset.blameFile);
+  }}));
+  const archBtn = document.getElementById('btn-archive-now');
+  if (archBtn) {{
+    archBtn.addEventListener('click', async () => {{
+      archBtn.disabled = true;
+      archBtn.textContent = 'Archiving…';
+      const r = await fetch('/api/archive', {{ method: 'POST' }}).then(x => x.json());
+      archBtn.textContent = `Vault Saved (+${{r.archived_new}} new)`;
+      archBtn.disabled = false;
+    }});
+  }}
 }}
 
 async function selectSession(id, highlightTurn = null) {{
@@ -685,6 +857,51 @@ async function refreshHandoff() {{
   document.getElementById('ho-budget-val').textContent = budget + ' tok';
   const res = await apiGet(`/api/sessions/${{encodeURIComponent(state.selectedId)}}/handoff?format=${{fmt}}&budget=${{budget}}`);
   document.getElementById('handoff-text').textContent = res.handoff || '';
+}}
+
+async function openDistillModal(preferredProject = null) {{
+  const projects = Array.from(new Set(state.sessions.map(s => s.project).filter(Boolean)));
+  const sel = document.getElementById('distill-proj');
+  sel.innerHTML = projects.map(p => `<option value="${{esc(p)}}">${{esc(p)}}</option>`).join('');
+  if (preferredProject && projects.includes(preferredProject)) sel.value = preferredProject;
+  else if (state.selectedSession && projects.includes(state.selectedSession.project)) sel.value = state.selectedSession.project;
+  document.getElementById('distill-modal').classList.add('open');
+  await refreshDistill();
+}}
+
+async function refreshDistill() {{
+  const proj = document.getElementById('distill-proj').value;
+  if (!proj) return;
+  const res = await apiGet('/api/distill?project=' + encodeURIComponent(proj));
+  document.getElementById('distill-text').textContent = res.content || '';
+}}
+
+async function openBlameModal(filePath) {{
+  document.getElementById('blame-title').textContent = 'Cross-Agent Blame — ' + filePath;
+  document.getElementById('blame-modal').classList.add('open');
+  const body = document.getElementById('blame-body');
+  body.innerHTML = '<div class="empty" style="padding:24px">Tracing sessions…</div>';
+  const res = await apiGet('/api/blame?file=' + encodeURIComponent(filePath));
+  if (!res.matches || !res.matches.length) {{
+    body.innerHTML = '<div class="empty" style="padding:24px">No sessions found touching this file.</div>';
+    return;
+  }}
+  body.innerHTML = res.matches.map(m => `
+    <div class="blame-card">
+      <div class="blame-card-head">
+        <span class="agent-tag" style="background:${{agentColor(m.agent)}}">${{esc(m.agent)}}</span>
+        <span class="tc-kind">${{esc(m.action)}}</span>
+        <strong style="flex:1">${{esc(m.title)}}</strong>
+        <span class="s-time">${{fmtDate(m.updated_at)}}</span>
+        <button class="btn" data-jump="${{esc(m.session_id)}}">Open Session</button>
+      </div>
+      ${{m.why_prompt ? `<div class="blame-why"><strong>Why:</strong> ${{esc(m.why_prompt)}}</div>` : ''}}
+      ${{m.outcome ? `<div class="blame-out"><strong>Outcome:</strong> ${{esc(m.outcome)}}</div>` : ''}}
+    </div>`).join('');
+  body.querySelectorAll('[data-jump]').forEach(btn => btn.addEventListener('click', () => {{
+    document.getElementById('blame-modal').classList.remove('open');
+    selectSession(btn.dataset.jump);
+  }}));
 }}
 
 function downloadReplayHtml() {{
@@ -729,6 +946,7 @@ document.getElementById('global-search').addEventListener('input', e => {{
   searchTimer = setTimeout(refreshList, 140);
 }});
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
+document.getElementById('btn-distill').addEventListener('click', () => openDistillModal());
 document.getElementById('brand-home').addEventListener('click', () => {{
   if (state.selectedId) selectSession(state.selectedId);
 }});
@@ -738,25 +956,50 @@ document.getElementById('btn-theme').addEventListener('click', () => {{
 }});
 document.getElementById('btn-sync').addEventListener('click', async e => {{
   if (DEMO) return;
+  e.target.disabled = true;
   e.target.textContent = 'Syncing…';
   await fetch('/api/sync', {{ method: 'POST' }});
   state.sessions = await apiGet('/api/sessions?limit=200');
   await refreshList();
   e.target.textContent = 'Synced ✓';
+  e.target.disabled = false;
   setTimeout(() => e.target.textContent = 'Sync', 1400);
 }});
-document.getElementById('btn-close-modal').addEventListener('click', () => {{
-  document.getElementById('handoff-modal').classList.remove('open');
-}});
-document.getElementById('handoff-modal').addEventListener('click', e => {{
-  if (e.target.id === 'handoff-modal') e.target.classList.remove('open');
-}});
+
+document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => {{
+  document.getElementById(btn.dataset.close).classList.remove('open');
+}}));
+document.querySelectorAll('.modal-backdrop').forEach(bd => bd.addEventListener('click', e => {{
+  if (e.target === bd) bd.classList.remove('open');
+}}));
+
 document.getElementById('ho-fmt').addEventListener('change', refreshHandoff);
 document.getElementById('ho-budget').addEventListener('input', refreshHandoff);
+document.getElementById('distill-proj').addEventListener('change', refreshDistill);
+
 document.getElementById('btn-copy-handoff').addEventListener('click', async e => {{
   await navigator.clipboard.writeText(document.getElementById('handoff-text').textContent);
   e.target.textContent = 'Copied ✓';
-  setTimeout(() => e.target.textContent = 'Copy to Clipboard', 1600);
+  setTimeout(() => e.target.textContent = 'Copy Brief', 1600);
+}});
+document.getElementById('btn-copy-distill').addEventListener('click', async e => {{
+  await navigator.clipboard.writeText(document.getElementById('distill-text').textContent);
+  e.target.textContent = 'Copied ✓';
+  setTimeout(() => e.target.textContent = 'Copy AGENTS.md', 1600);
+}});
+
+// Demo quick-try buttons
+document.getElementById('try-blame').addEventListener('click', () => openBlameModal('src/locks/redis_lock.py'));
+document.getElementById('try-distill').addEventListener('click', () => openDistillModal('payment-api'));
+document.getElementById('try-cjk').addEventListener('click', async () => {{
+  const inp = document.getElementById('global-search');
+  inp.value = '两阶段';
+  state.query = '两阶段';
+  await refreshList();
+}});
+document.getElementById('try-handoff').addEventListener('click', async () => {{
+  await selectSession('claude:a91f4c20-8e31-41b2');
+  await openHandoffModal();
 }});
 
 document.addEventListener('keydown', e => {{
@@ -767,18 +1010,16 @@ document.addEventListener('keydown', e => {{
     return;
   }}
   if (e.key === 'Escape') {{
-    document.getElementById('handoff-modal').classList.remove('open');
+    document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
     if (inInput) document.activeElement.blur();
     return;
   }}
   if (inInput) return;
-  if (e.key === 't') {{
-    document.getElementById('btn-theme').click();
-  }} else if (e.key === 'h') {{
-    openHandoffModal();
-  }} else if (e.key === 'e') {{
-    downloadReplayHtml();
-  }} else if (e.key === 'j' || e.key === 'k') {{
+  if (e.key === 't') document.getElementById('btn-theme').click();
+  else if (e.key === 'h') openHandoffModal();
+  else if (e.key === 'd') openDistillModal();
+  else if (e.key === 'e') downloadReplayHtml();
+  else if (e.key === 'j' || e.key === 'k') {{
     const items = Array.from(document.querySelectorAll('.s-item'));
     if (!items.length) return;
     const idx = items.findIndex(n => n.dataset.id === state.selectedId);

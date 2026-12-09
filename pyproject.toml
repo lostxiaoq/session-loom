@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "session-loom"
-version = "0.2.0"
-description = "Search, visually replay, diagnose, and hand off local AI coding sessions across 10 agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Cline, OpenCode, Aider, Pi, Hermes) — zero dependencies, local Web UI + MCP server."
+version = "0.3.0"
+description = "Permanent local archive, 30-day purge shield, cross-agent search, git-why file blame, AGENTS.md distiller, visual replay & MCP server across 10 AI coding agents — zero dependencies."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

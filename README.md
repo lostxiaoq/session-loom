@@ -1,18 +1,37 @@
 # session-loom
 
-**Weave every AI coding agent's local sessions into one search engine, visual replay timeline, cross-agent handoff generator, and MCP memory server.**
+**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 10 of your AI coding agents, before your transcripts silently vanish after 30 days.**
 
 [![CI](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml/badge.svg)](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Try_in_Browser-3b82f6?style=flat)](https://lostxiaoq.github.io/session-loom/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0_stdlib_only-6366f1.svg)](#architecture)
 
-> **[Try the Interactive Live Demo →](https://lostxiaoq.github.io/session-loom/)** *(runs 100% in your browser with sample multi-agent sessions — zero installation)*
+> **[Try the Interactive Live Demo in Your Browser →](https://lostxiaoq.github.io/session-loom/)** *(zero installation — try Cross-Agent File Blame, `AGENTS.md` Distiller, CJK search, and Auto-Redacted Handoffs in 1 click)*
 
 ![session-loom interactive workbench](docs/screenshot-workbench.png)
 
+---
+
+## Why Developers Need `session-loom`
+
+1. **Claude Code silently deletes local transcripts after 30 days** (`cleanupPeriodDays` defaults to `30`). Git preserves your diffs, *not* the reasoning, rejected approaches, or debugging traces behind them.
+   - `session-loom guard` audits your retention risk and `--fix` safely raises `cleanupPeriodDays` without touching other settings.
+   - `session-loom archive` snapshots every session across all 10 agents into a permanent, deduplicated local vault (`~/.local/share/session-loom/vault/`).
+2. **The Multi-Agent Context-Switch Tax**: Hit a rate limit in Claude Code and switch to Codex or Cursor?
+   - `session-loom handoff --latest` deterministically extracts goal, modified files, commands, failed outputs, and latest state into an auto-redacted brief (Markdown / XML / JSON) — **zero LLM API calls**.
+3. **"Why did this file change?" across every agent**:
+   - `session-loom blame src/locks/redis_lock.py` lists every session across Claude Code, Codex, Cursor, Antigravity, Gemini CLI, etc. that edited or read that file, with the original prompt and outcome.
+
+![session-loom cross-agent file blame](docs/screenshot-blame.png)
+
+4. **Turn past sessions into reusable `AGENTS.md` / `CLAUDE.md` memory**:
+   - `session-loom distill --project payment-api` extracts hotspot files, verified build/test commands, recurring failed commands/pitfalls, and an engineering log across all agents — ready to drop into `AGENTS.md`.
+5. **Catch hidden token waste**:
+   - `session-loom diagnose <id>` grades any session (`A`–`D`) and flags command retry loops, file thrashing, error bursts, low prompt-cache hit ratios, and context spikes.
+
 <details>
-<summary>View Cross-Agent Workspace Analytics screenshot</summary>
+<summary>View Cross-Agent Workspace Analytics & 30-Day Purge Shield screenshot</summary>
 
 ![session-loom analytics](docs/screenshot-analytics.png)
 
@@ -20,16 +39,43 @@
 
 ---
 
-## Why `session-loom`?
+## Quick Start (Zero Dependencies, 1 Command)
 
-If you switch between **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity**, **Gemini CLI**, **Cline / Roo Code**, **OpenCode**, **Aider**, **Pi**, and **Hermes**, your engineering memory is scattered across ten incompatible folders and log schemas:
+Run directly with [`uvx`](https://docs.astral.sh/uv/) (Python 3.10+ stdlib only — zero third-party packages):
 
-- **Context amnesia on handoff**: Hit a rate limit in Claude Code and switch to Codex? The next agent has no idea which files were edited, which commands failed, or what was decided.
-- **Fragmented history**: *"Where did we fix that Redis clock-skew bug last week?"* — nobody remembers which CLI they used.
-- **Hidden token waste**: Retry loops, file thrashing, and broken prompt caches burn budget silently without visibility.
-- **No safe way to share traces**: Raw transcripts leak API keys, Bearer tokens, and local home paths.
+```bash
+# 1. Audit Claude Code's 30-day silent deletion risk & back up all sessions to a permanent local vault
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom guard
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom archive
 
-`session-loom` fixes all four **locally, offline, with zero runtime dependencies** (pure Python 3.10+ stdlib + SQLite FTS5).
+# 2. Launch the local interactive Web UI (http://127.0.0.1:4318)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui
+
+# 3. Ask "Why did this file change?" across all 10 coding agents
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom blame redis_lock.py
+
+# 4. Distill a project's multi-agent history into AGENTS.md (zero LLM API cost)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom distill --project my-repo -o AGENTS.memory.md
+
+# 5. Full-text search across all agents (English FTS5 + CJK Chinese/Japanese/Korean)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search "redis lock"
+
+# 6. Generate a redacted, token-budgeted cross-agent handoff brief
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
+
+# 7. Diagnose retry loops, file thrashing & cache waste (Grade A-D)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
+
+# 8. Export a self-contained, auto-redacted HTML replay to share with teammates
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
+```
+
+Or install globally (also registers the short `sloom` alias):
+
+```bash
+uv tool install git+https://github.com/lostxiaoq/session-loom.git
+sloom ui
+```
 
 ---
 
@@ -50,43 +96,9 @@ If you switch between **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity*
 
 ---
 
-## Quick Start (Zero Config)
-
-Run directly with [`uvx`](https://docs.astral.sh/uv/) (no clone required):
-
-```bash
-# Launch the local interactive Web UI (http://127.0.0.1:4318)
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui
-
-# Full-text search across ALL agents (English FTS5 + CJK Chinese/Japanese/Korean)
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search "redis lock"
-
-# Generate a redacted, token-budgeted handoff brief for the latest session
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
-
-# Export a self-contained, auto-redacted HTML replay to share with teammates
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
-
-# Diagnose retry loops, file thrashing, error bursts & cache waste (Grade A-D)
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
-
-# Cross-agent token, cache-hit, project hotspot & estimated API cost analytics
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats
-```
-
-Or install locally:
-
-```bash
-uv tool install git+https://github.com/lostxiaoq/session-loom.git
-# Short alias `sloom` is installed alongside `session-loom`
-sloom ui
-```
-
----
-
 ## Zero-Config MCP Server (Let Any Agent Recall Any Other Agent)
 
-Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your active agent can search and pull handoffs from **every other agent's past sessions**:
+Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your active agent can search, blame files, and pull handoffs from **every other agent's past sessions**:
 
 ```json
 {
@@ -104,21 +116,22 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools:
+Exposed MCP tools (8 total):
 - `search_sessions(query, agent?, project?, limit?)` — FTS5 + CJK full-text search across all indexed agents
 - `list_recent_sessions(agent?, project?, limit?)` — recent sessions with models, tokens, and costs
+- `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
+- `distill_project_memory(project, max_sessions?)` — generate deterministic `AGENTS.md` project memory
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
 - `get_session_trace(session_id, max_turns?)` — redacted turn-by-turn tool & response trace
+- `diagnose_session(session_id)` — detect retry loops, file thrashing, error bursts & cache waste
 - `get_usage_analytics(agent?)` — cross-agent token, cache hit ratio, and project breakdown
-- `diagnose_session(session_id)` — detect retry loops, file thrashing, error bursts, context spikes & cache waste (grade A–D)
 
 ---
 
 ## Privacy & Automatic Secret Redaction
 
-- **100% local**: Binds strictly to `127.0.0.1` and never phones home or sends transcripts to any LLM API.
-- **Deterministic handoffs**: Goal, modified files, recent commands, failed tool outputs, and latest state are extracted deterministically — no API key needed.
-- **Automatic redaction**: Every handoff, MCP response, and exported HTML replay automatically scrubs Anthropic/OpenAI/GitHub/AWS/Google/Slack/Stripe/HF/npm/PyPI keys, JWTs, `Bearer` headers, URL basic-auth passwords, `*_SECRET`/`*_TOKEN` env assignments, PEM private keys, and anonymizes your `$HOME` path to `~`.
+- **100% local & offline**: Binds strictly to `127.0.0.1`; never uploads transcripts or calls external LLM APIs.
+- **Automatic redaction**: Every handoff, blame result, distilled `AGENTS.md`, MCP response, and exported HTML replay automatically scrubs 16 credential families (Anthropic, OpenAI, GitHub, AWS, Google, Slack, Stripe, HuggingFace, npm, PyPI, JWTs, `Bearer` headers, URL basic-auth passwords, `*_SECRET`/`*_TOKEN` env assignments, PEM private keys) and anonymizes `$HOME` to `~`.
 
 ---
 
@@ -129,21 +142,22 @@ Exposed MCP tools:
 | `/` | Focus global cross-agent search |
 | `j` / `k` | Navigate sessions |
 | `h` | Open Cross-Agent Handoff modal (Markdown / XML / JSON + token budget slider) |
+| `d` | Open `AGENTS.md` Project Memory Distiller |
 | `e` | Download standalone redacted HTML replay |
 | `t` | Toggle dark carbon / warm paper theme |
 | `Esc` | Close modal / blur search |
 
 ---
 
-## Architecture
+## Architecture & Development
 
-- **Zero runtime dependencies** — uses Python 3.10+ stdlib (`sqlite3` with FTS5, `http.server`, `json`, `re`, `dataclasses`).
+- **Zero runtime dependencies** — Python 3.10+ stdlib (`sqlite3` with FTS5, `http.server`, `json`, `re`, `dataclasses`).
 - **Incremental indexing** — fingerprints `(mtime, size)` per source file in `~/.cache/session-loom/index.db` (re-syncing hundreds of unchanged sessions takes `< 100ms`).
-- **MIT Licensed** — contributions and new agent adapters are welcome!
+- **MIT Licensed** — PRs for additional agent adapters and improvements are very welcome!
 
 ```bash
 git clone https://github.com/lostxiaoq/session-loom.git
 cd session-loom
-uv run --with pytest --with ruff pytest -v
-uv run --with ruff ruff check src tests
+uv run --with pytest pytest -v -W error
+uvx ruff check src tests
 ```

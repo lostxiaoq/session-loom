@@ -9,6 +9,7 @@ from typing import Any, TextIO
 from . import __version__
 from .analytics import compute_analytics
 from .diagnostics import diagnose_session
+from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
 from .redactor import redact_str
 from .store import SessionStore
@@ -97,6 +98,30 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "session_id": {"type": "string", "description": "Session ID or prefix."},
             },
             "required": ["session_id"],
+        },
+    },
+    {
+        "name": "blame_file",
+        "description": "Answer 'Why did this file change?' by listing every coding session across all agents that edited or read the given file path or filename.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "description": "File path or filename substring."},
+                "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 50},
+            },
+            "required": ["file"],
+        },
+    },
+    {
+        "name": "distill_project_memory",
+        "description": "Deterministically distill hotspot files, verified commands, recurring pitfalls, and recent decisions across all agents for a project into AGENTS.md format.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string", "description": "Project name or substring."},
+                "max_sessions": {"type": "integer", "default": 30, "minimum": 1, "maximum": 100},
+            },
+            "required": ["project"],
         },
     },
 ]
@@ -270,6 +295,27 @@ class McpServer:
             if session is None:
                 raise ValueError(f"Session not found: {sid}")
             return json.dumps(diagnose_session(session), indent=2, ensure_ascii=False)
+
+        if name == "blame_file":
+            fquery = str(args.get("file") or "").strip()
+            if not fquery:
+                raise ValueError("file is required")
+            return json.dumps(
+                blame_file(self.store, fquery, limit=int(args.get("limit") or 15)),
+                indent=2,
+                ensure_ascii=False,
+            )
+
+        if name == "distill_project_memory":
+            proj = str(args.get("project") or "").strip()
+            if not proj:
+                raise ValueError("project is required")
+            return distill_project_memory(
+                self.store,
+                proj,
+                max_sessions=int(args.get("max_sessions") or 30),
+                fmt="markdown",
+            )
 
         raise ValueError(f"Unknown tool: {name}")
 

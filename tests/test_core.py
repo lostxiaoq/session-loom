@@ -9,8 +9,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from session_loom.analytics import compute_analytics
+from session_loom.archive import (
+    apply_claude_retention_fix,
+    archive_sessions,
+    audit_claude_retention,
+)
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
 from session_loom.diagnostics import diagnose_session
+from session_loom.distill import blame_file, distill_project_memory
 from session_loom.exporter import export_standalone_html
 from session_loom.handoff import generate_handoff
 from session_loom.mcp_server import McpServer
@@ -109,7 +115,16 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         listed = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert listed is not None
         tool_names = {t["name"] for t in listed["result"]["tools"]}
-        assert {"search_sessions", "list_recent_sessions", "get_session_handoff", "get_session_trace", "get_usage_analytics", "diagnose_session"} <= tool_names
+        assert {
+            "search_sessions",
+            "list_recent_sessions",
+            "get_session_handoff",
+            "get_session_trace",
+            "get_usage_analytics",
+            "diagnose_session",
+            "blame_file",
+            "distill_project_memory",
+        } <= tool_names
 
         search_res = srv.handle_request(
             {
@@ -145,6 +160,88 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         assert diag_res is not None and not diag_res["result"]["isError"]
         diag_json = json.loads(diag_res["result"]["content"][0]["text"])
         assert diag_json["grade"] in ("A", "B", "C", "D")
+
+        blame_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "blame_file", "arguments": {"file": "redis_lock.py"}},
+            }
+        )
+        assert blame_res is not None and not blame_res["result"]["isError"]
+        blame_json = json.loads(blame_res["result"]["content"][0]["text"])
+        assert blame_json["total_matches"] == 2
+        assert {m["agent"] for m in blame_json["matches"]} == {"claude", "codex"}
+
+        distill_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "distill_project_memory", "arguments": {"project": "payment-api"}},
+            }
+        )
+        assert distill_res is not None and not distill_res["result"]["isError"]
+        distill_md = distill_res["result"]["content"][0]["text"]
+        assert "Distilled Project Memory" in distill_md
+        assert "redis_lock.py" in distill_md
+
+
+def test_archive_vault_and_claude_retention_guard(tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    vault = tmp_path / "vault"
+    with SessionStore(tmp_path / "arch.db") as store:
+        for s in build_sample_sessions():
+            # Simulate a 27-day-old Claude transcript nearing 30-day purge
+            if s.agent == "claude":
+                s.file_mtime = 1_700_000_000.0
+            store.upsert_session(s)
+        store._conn.commit()
+
+        # 27 days after mtime -> within 7d of 30d purge
+        audit_before = audit_claude_retention(
+            store, home=fake_home, vault_dir=vault, now=1_700_000_000.0 + 27 * 86400
+        )
+        assert audit_before.at_risk_default_30d is True
+        assert audit_before.sessions_expiring_within_7d == 1
+
+        # Archive to vault (first run creates, second run skips unchanged)
+        rep1 = archive_sessions(store, vault_dir=vault)
+        assert rep1["archived_new"] == 6
+        rep2 = archive_sessions(store, vault_dir=vault)
+        assert rep2["unchanged"] == 6
+
+        # Apply retention fix without clobbering existing settings
+        settings = fake_home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+        apply_claude_retention_fix(home=fake_home, days=3650)
+        saved = json.loads(settings.read_text(encoding="utf-8"))
+        assert saved["theme"] == "dark"
+        assert saved["cleanupPeriodDays"] == 3650
+
+        audit_after = audit_claude_retention(
+            store, home=fake_home, vault_dir=vault, now=1_700_000_000.0 + 27 * 86400
+        )
+        assert audit_after.at_risk_default_30d is False
+        assert audit_after.vault_archived_count == 6
+
+
+def test_blame_file_and_distill_project_memory(tmp_path: Path) -> None:
+    with SessionStore(tmp_path / "bd.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        blamed = blame_file(store, "redis_lock.py")
+        assert blamed["total_matches"] == 2
+        assert {m["agent"] for m in blamed["matches"]} == {"claude", "codex"}
+
+        distilled = distill_project_memory(store, "payment-api")
+        assert "src/locks/redis_lock.py" in distilled
+        assert "pytest tests/test_redis_lock.py" in distilled
+        assert "sk-ant-api03-DemoSecretKey" not in distilled
 
 
 def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:

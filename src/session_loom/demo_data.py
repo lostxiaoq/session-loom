@@ -7,6 +7,7 @@ from typing import Any
 
 from .analytics import compute_analytics
 from .diagnostics import diagnose_session
+from .distill import blame_file, distill_project_memory
 from .exporter import redact_session_payload
 from .handoff import generate_handoff
 from .models import Session, TokenUsage, ToolCall, Turn
@@ -352,6 +353,10 @@ def generate_demo_html(output_path: Path) -> Path:
             store.upsert_session(s)
         store._conn.commit()
         stats = compute_analytics(store)
+        projects = sorted({s.project for s in samples if s.project})
+        distills = {p: distill_project_memory(store, p, fmt="markdown") for p in projects}
+        all_files = sorted({f for s in samples for f in (s.files_edited + s.files_read)})
+        blames = {f: blame_file(store, f) for f in all_files}
 
     redacted_sessions: list[dict[str, Any]] = []
     handoffs: dict[str, dict[str, str]] = {}
@@ -370,6 +375,17 @@ def generate_demo_html(output_path: Path) -> Path:
             "sessions": redacted_sessions,
             "stats": stats,
             "handoffs": handoffs,
+            "distills": distills,
+            "blames": blames,
+            "guard": {
+                "at_risk_default_30d": True,
+                "effective_days": 30,
+                "claude_sessions_total": 94,
+                "sessions_expiring_within_7d": 12,
+                "oldest_claude_age_days": 28.4,
+                "vault_archived_count": 94,
+                "recommendation": "Demo preview: run `session-loom guard --fix && session-loom archive` locally to protect transcripts from Claude Code's 30-day auto-purge.",
+            },
         }
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)

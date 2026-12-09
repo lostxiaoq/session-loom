@@ -10,7 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .analytics import compute_analytics
+from .archive import archive_sessions, audit_claude_retention
 from .diagnostics import diagnose_session
+from .distill import blame_file, distill_project_memory
 from .exporter import export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .redactor import redact_str
@@ -55,6 +57,23 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
             if path == "/api/stats":
                 agent = (qs.get("agent") or [None])[0]
                 self._send_json(compute_analytics(store, agent=agent))
+                return
+
+            if path == "/api/guard":
+                self._send_json(audit_claude_retention(store).to_dict())
+                return
+
+            if path == "/api/blame":
+                fq = (qs.get("file") or [""])[0]
+                limit = int((qs.get("limit") or ["20"])[0])
+                self._send_json(blame_file(store, fq, limit=min(limit, 100)))
+                return
+
+            if path == "/api/distill":
+                proj = (qs.get("project") or [""])[0]
+                fmt = (qs.get("format") or ["markdown"])[0]
+                content = distill_project_memory(store, proj, fmt=fmt)
+                self._send_json({"project": proj, "content": content})
                 return
 
             if path == "/api/sessions":
@@ -125,6 +144,9 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         "total_sessions": report.total_sessions,
                     }
                 )
+                return
+            if parsed.path == "/api/archive":
+                self._send_json(archive_sessions(store))
                 return
             self._send_json({"error": "Not found"}, status=404)
 
