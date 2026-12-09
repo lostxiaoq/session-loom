@@ -10,9 +10,11 @@ from pathlib import Path
 
 from session_loom.analytics import compute_analytics
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
+from session_loom.diagnostics import diagnose_session
 from session_loom.exporter import export_standalone_html
 from session_loom.handoff import generate_handoff
 from session_loom.mcp_server import McpServer
+from session_loom.models import Session, TokenUsage, ToolCall, Turn
 from session_loom.redactor import redact_text
 from session_loom.store import SessionStore
 from session_loom.web import make_handler
@@ -107,7 +109,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         listed = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         assert listed is not None
         tool_names = {t["name"] for t in listed["result"]["tools"]}
-        assert {"search_sessions", "list_recent_sessions", "get_session_handoff", "get_session_trace", "get_usage_analytics"} <= tool_names
+        assert {"search_sessions", "list_recent_sessions", "get_session_handoff", "get_session_trace", "get_usage_analytics", "diagnose_session"} <= tool_names
 
         search_res = srv.handle_request(
             {
@@ -131,6 +133,45 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         )
         assert ho_res is not None and not ho_res["result"]["isError"]
         assert "[REDACTED:ANTHROPIC_KEY]" in ho_res["result"]["content"][0]["text"]
+
+        diag_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "diagnose_session", "arguments": {"session_id": "a91f4c20"}},
+            }
+        )
+        assert diag_res is not None and not diag_res["result"]["isError"]
+        diag_json = json.loads(diag_res["result"]["content"][0]["text"])
+        assert diag_json["grade"] in ("A", "B", "C", "D")
+
+
+def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:
+    noisy = Session(
+        id="claude:noisy-1",
+        agent="claude",
+        source_path="/tmp/noisy.jsonl",
+        usage=TokenUsage(input_tokens=50_000, output_tokens=5_000, cache_read_tokens=2_000),
+        turns=[
+            Turn(
+                index=i,
+                role="assistant",
+                tool_calls=[
+                    ToolCall(name="Bash", kind="shell", command="pytest -q", is_error=True),
+                    ToolCall(name="Edit", kind="write", file_path="src/app.py"),
+                ],
+            )
+            for i in range(5)
+        ],
+    )
+    res = diagnose_session(noisy)
+    codes = {f["code"] for f in res["findings"]}
+    assert "RETRY_LOOP_CMD" in codes
+    assert "FILE_THRASHING" in codes
+    assert "ERROR_BURST" in codes
+    assert "LOW_CACHE_HIT" in codes
+    assert res["grade"] in ("C", "D")
 
 
 def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:

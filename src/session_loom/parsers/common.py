@@ -12,9 +12,21 @@ from typing import Any
 from ..models import Session, TokenUsage, ToolCall
 from ..pricing import estimate_cost_usd
 
-_TAG_STRIP_RE = re.compile(
-    r"</?(?:USER_REQUEST|SYSTEM_MESSAGE|CONTEXT_SUMMARY|ADDITIONAL_METADATA|system-reminder|command-name|command-message|local-command-stdout)[^>]*>",
+_WRAPPER_BLOCK_RE = re.compile(
+    r"<(?:session_context|recommended_context|recommended_plugins|environment_context|permissions(?:\s+instructions)?|user_instructions|ADDITIONAL_METADATA|SYSTEM_MESSAGE|CONTEXT_SUMMARY|system-reminder|local-command-caveat|pasted_content)[^>]*>[\s\S]*?</(?:session_context|recommended_context|recommended_plugins|environment_context|permissions(?:\s+instructions)?|user_instructions|ADDITIONAL_METADATA|SYSTEM_MESSAGE|CONTEXT_SUMMARY|system-reminder|local-command-caveat|pasted_content)>",
     re.IGNORECASE,
+)
+_TAG_STRIP_RE = re.compile(
+    r"</?(?:USER_REQUEST|SYSTEM_MESSAGE|CONTEXT_SUMMARY|ADDITIONAL_METADATA|system-reminder|command-name|command-message|local-command-stdout|session_context|recommended_context|recommended_plugins|pasted_content|turn_aborted)[^>]*>",
+    re.IGNORECASE,
+)
+_BOILERPLATE_PREFIXES = (
+    "the following is a <system_message>",
+    "the current local time is:",
+    "# agents.md instructions",
+    "<environment_context>",
+    "<permissions instructions>",
+    "<turn_aborted>",
 )
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -103,13 +115,77 @@ def preview_text(text: str, limit: int = 320) -> str:
 def derive_title(raw: str, fallback: str = "Untitled session") -> str:
     if not raw:
         return fallback
-    cleaned = _TAG_STRIP_RE.sub(" ", raw)
+    stripped_blocks = _WRAPPER_BLOCK_RE.sub(" ", raw)
+    cleaned = _TAG_STRIP_RE.sub(" ", stripped_blocks)
     for line in cleaned.splitlines():
         candidate = _WHITESPACE_RE.sub(" ", line).strip(" #>-*`")
-        if len(candidate) >= 3 and not candidate.startswith("The current local time"):
-            return preview_text(candidate, 96)
+        low = candidate.lower()
+        if len(candidate) < 3:
+            continue
+        if any(low.startswith(p) for p in _BOILERPLATE_PREFIXES):
+            continue
+        if candidate.startswith("<") and candidate.endswith(">"):
+            continue
+        return preview_text(candidate, 96)
     collapsed = _WHITESPACE_RE.sub(" ", cleaned).strip()
     return preview_text(collapsed, 96) if collapsed else fallback
+
+
+def infer_project_from_paths(paths: list[str]) -> str:
+    """Infer a project/workspace name from file paths when a session lacks explicit cwd."""
+    candidates: list[str] = []
+    home = os.path.expanduser("~").rstrip("/")
+    skip_dirs = {
+        "",
+        "Users",
+        "home",
+        "tmp",
+        "var",
+        "private",
+        "opt",
+        "etc",
+        "src",
+        "tests",
+        "test",
+        "docs",
+        "lib",
+        "packages",
+        "apps",
+        "Documents",
+        "Desktop",
+        "Downloads",
+        "repos",
+        "staged-prs",
+        "workspace",
+        "projects",
+        ".gemini",
+        ".claude",
+        ".codex",
+    }
+    for raw in paths:
+        if not raw or not raw.startswith("/"):
+            continue
+        rel = raw[len(home) + 1 :] if home and raw.startswith(home + "/") else raw.lstrip("/")
+        parts = [p for p in rel.split("/") if p]
+        # Prefer the segment right after workspace containers like `repos/<name>` or `staged-prs/<name>`
+        for i, seg in enumerate(parts[:-1]):
+            if seg in ("repos", "staged-prs", "workspace", "projects", "Documents") and i + 1 < len(parts) - 1:
+                nxt = parts[i + 1]
+                if nxt not in skip_dirs and not nxt.startswith("."):
+                    candidates.append(nxt)
+                    break
+        else:
+            for seg in parts[:-1]:
+                if seg not in skip_dirs and not seg.startswith("."):
+                    candidates.append(seg)
+                    break
+    if not candidates:
+        return ""
+    # Pick most frequent inferred workspace directory
+    counts: dict[str, int] = {}
+    for c in candidates:
+        counts[c] = counts.get(c, 0) + 1
+    return max(counts.items(), key=lambda kv: kv[1])[0]
 
 
 def derive_project(cwd: str, fallback: str = "") -> str:
@@ -245,7 +321,9 @@ def finalize_session(session: Session, source: Path | None = None) -> Session:
         if turn.model:
             last_model = turn.model
         if turn.role == "user" and not first_user_text and turn.text.strip():
-            first_user_text = turn.text
+            candidate = derive_title(turn.text, fallback="")
+            if candidate:
+                first_user_text = candidate
         turn_usage.add(turn.usage)
         for tc in turn.tool_calls:
             if tc.file_path:
@@ -272,9 +350,10 @@ def finalize_session(session: Session, source: Path | None = None) -> Session:
     session.started_at = first_ts or last_ts
     session.updated_at = last_ts or first_ts
     if not session.project:
-        session.project = derive_project(session.cwd, fallback=session.agent)
+        inferred = infer_project_from_paths(files_edited + files_read)
+        session.project = derive_project(session.cwd, fallback=inferred or session.agent)
     if not session.title:
-        session.title = derive_title(first_user_text, fallback=f"{session.agent} session")
+        session.title = first_user_text or f"{session.agent} session"
     if session.estimated_cost_usd <= 0:
         session.estimated_cost_usd = estimate_cost_usd(session.model, session.usage)
     return session

@@ -318,11 +318,14 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 const AGENT_COLORS = {{
   claude: '#d97757',
   codex: '#10a37f',
+  cursor: '#22c55e',
   antigravity: '#3b82f6',
   gemini: '#f59e0b',
+  cline: '#14b8a6',
+  opencode: '#06b6d4',
+  aider: '#eab308',
   pi: '#e11d48',
   hermes: '#6366f1',
-  opencode: '#06b6d4',
 }};
 
 const demoEl = document.getElementById('loom-demo-bundle');
@@ -577,7 +580,9 @@ function renderSessionDetail() {{
         <div class="kpi"><div class="k">Total Tokens</div><div class="v">${{fmtTok(s.usage.total_tokens)}}</div></div>
         <div class="kpi"><div class="k">Cache Hit</div><div class="v">${{Math.round((s.usage.cache_hit_ratio||0)*100)}}%</div></div>
         <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${{(s.estimated_cost_usd||0).toFixed(3)}}</div></div>
+        ${{s.diagnostics ? `<div class="kpi"><div class="k">Efficiency</div><div class="v" style="color:${{s.diagnostics.grade==='A'?'var(--ok)':s.diagnostics.grade==='B'?'var(--accent)':'var(--warn)'}}">${{esc(s.diagnostics.grade)}} · ${{s.diagnostics.score}}</div></div>` : ''}}
       </div>
+      ${{s.diagnostics && s.diagnostics.findings && s.diagnostics.findings.length ? `<div class="chart-card" style="border-color:rgba(245,158,11,0.45)"><div class="chart-head"><span style="color:var(--warn);font-weight:700">Friction Radar (${{s.diagnostics.findings.length}} finding${{s.diagnostics.findings.length>1?'s':''}})</span><span>Grade ${{esc(s.diagnostics.grade)}} (${{s.diagnostics.score}}/100)</span></div>${{s.diagnostics.findings.map(f => `<div style="font-size:12px;margin-top:4px"><strong style="color:${{f.severity==='high'?'var(--err)':'var(--warn)'}}">${{esc(f.title)}}</strong> — <span style="color:var(--text-2)">${{esc(f.detail)}}</span></div>`).join('')}}</div>` : ''}}
       ${{renderTokenWaterfall(s.turns || [])}}
       ${{filesHtml ? `<div class="files-strip">${{filesHtml}}</div>` : ''}}
       <div class="detail-bar">

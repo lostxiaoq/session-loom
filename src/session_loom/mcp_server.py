@@ -8,6 +8,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .analytics import compute_analytics
+from .diagnostics import diagnose_session
 from .handoff import generate_handoff
 from .redactor import redact_str
 from .store import SessionStore
@@ -85,6 +86,17 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "agent": {"type": "string", "description": "Optional agent filter."},
             },
+        },
+    },
+    {
+        "name": "diagnose_session",
+        "description": "Analyze a session for retry loops, file thrashing, error bursts, context spikes, and cache efficiency (returns grade A-D + findings).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string", "description": "Session ID or prefix."},
+            },
+            "required": ["session_id"],
         },
     },
 ]
@@ -249,6 +261,15 @@ class McpServer:
         if name == "get_usage_analytics":
             data = compute_analytics(self.store, agent=args.get("agent") or None)
             return json.dumps(data, indent=2, ensure_ascii=False)
+
+        if name == "diagnose_session":
+            sid = str(args.get("session_id") or "").strip()
+            if not sid:
+                raise ValueError("session_id is required")
+            session = self.store.get_session(sid)
+            if session is None:
+                raise ValueError(f"Session not found: {sid}")
+            return json.dumps(diagnose_session(session), indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 

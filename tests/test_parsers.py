@@ -9,6 +9,12 @@ from pathlib import Path
 from session_loom.parsers import discover_sources, parse_source
 from session_loom.parsers.claude import parse_claude_session
 from session_loom.parsers.codex import parse_codex_session
+from session_loom.parsers.common import derive_title, infer_project_from_paths
+from session_loom.parsers.extra import (
+    parse_aider_history,
+    parse_cline_task,
+    parse_cursor_vscdb,
+)
 from session_loom.parsers.others import (
     parse_antigravity_session,
     parse_gemini_cli_session,
@@ -338,3 +344,92 @@ def test_discover_sources_with_custom_home(tmp_path: Path) -> None:
     assert found[0].agent == "claude"
     parsed = parse_source(found[0])
     assert len(parsed) == 1
+
+
+def test_parse_cursor_cline_and_aider(tmp_path: Path) -> None:
+    # Aider
+    aider_f = tmp_path / "myproj" / ".aider.chat.history.md"
+    aider_f.parent.mkdir(parents=True, exist_ok=True)
+    aider_f.write_text(
+        "# aider chat started at 2026-12-08 10:00:00\n\n"
+        "#### Add pagination to /items\n\n"
+        "Implemented cursor pagination in routes.py.\n\n"
+        "# aider chat started at 2026-12-08 12:30:00\n\n"
+        "#### Fix flake in pagination test\n\n"
+        "Sorted keys deterministically.\n",
+        encoding="utf-8",
+    )
+    aider_sessions = parse_aider_history(aider_f)
+    assert len(aider_sessions) == 2
+    assert aider_sessions[0].agent == "aider"
+    assert aider_sessions[0].project == "myproj"
+    assert "Add pagination" in aider_sessions[0].title
+
+    # Cline / Roo Code
+    cline_dir = tmp_path / "tasks" / "1733600000000"
+    cline_dir.mkdir(parents=True, exist_ok=True)
+    (cline_dir / "api_conversation_history.json").write_text(
+        json.dumps(
+            [
+                {"role": "user", "content": [{"type": "text", "text": "Refactor websocket reconnect"}]},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "Updating ws.ts"},
+                        {"type": "tool_use", "id": "c1", "name": "write_to_file", "input": {"path": "/repo/ws/src/ws.ts"}},
+                    ],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "Saved"}],
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    cline = parse_cline_task(cline_dir)
+    assert cline is not None
+    assert cline.agent == "cline"
+    assert cline.files_edited == ["/repo/ws/src/ws.ts"]
+
+    # Cursor state.vscdb (cursorDiskKV)
+    cdb = tmp_path / "state.vscdb"
+    conn = sqlite3.connect(cdb)
+    conn.execute("CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute(
+        "INSERT INTO cursorDiskKV VALUES (?, ?)",
+        (
+            "composerData:abc-1",
+            json.dumps(
+                {
+                    "composerId": "abc-1",
+                    "name": "Migrate Drizzle schema",
+                    "createdAt": 1765200000000,
+                    "lastUpdatedAt": 1765200600000,
+                    "conversation": [
+                        {"type": 1, "text": "Add index on orders.user_id"},
+                        {"type": 2, "text": "Added index in schema.ts", "modelName": "claude-sonnet-4-5"},
+                    ],
+                }
+            ),
+        ),
+    )
+    conn.commit()
+    conn.close()
+    cursor_list = parse_cursor_vscdb(cdb)
+    assert len(cursor_list) == 1
+    assert cursor_list[0].id == "cursor:abc-1"
+    assert cursor_list[0].title == "Migrate Drizzle schema"
+
+
+def test_title_boilerplate_stripping_and_project_inference() -> None:
+    raw = "<session_context>cwd=/tmp\nenv=foo</session_context>\n<recommended_context>auto</recommended_context>\nFix SQLite WAL lock contention"
+    assert derive_title(raw) == "Fix SQLite WAL lock contention"
+
+    proj = infer_project_from_paths(
+        [
+            "/Users/dev/workspace/payment-api/src/locks.py",
+            "/Users/dev/workspace/payment-api/tests/test_locks.py",
+        ]
+    )
+    assert proj == "payment-api"

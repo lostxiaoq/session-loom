@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .analytics import compute_analytics
+from .diagnostics import diagnose_session
 from .exporter import export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
@@ -105,6 +106,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp_stats = sub.add_parser("stats", help="Show cross-agent token, cache, and cost analytics.")
     sp_stats.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_stats.add_argument("--json", action="store_true")
+
+    # diagnose
+    sp_diag = sub.add_parser(
+        "diagnose",
+        help="Detect retry loops, file thrashing, error bursts, and cache waste in a session.",
+    )
+    sp_diag.add_argument("session_id", help="Session ID or prefix.")
+    sp_diag.add_argument("--json", action="store_true")
 
     # ui
     sp_ui = sub.add_parser("ui", help="Launch the local interactive Web UI.")
@@ -284,6 +293,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                         f"  {pr['project'][:24]:24s}  {pr['sessions']:3d} sessions  "
                         f"({','.join(pr['agents'])})  ${pr['estimated_cost_usd']:.2f}"
                     )
+            return 0
+
+        if args.command == "diagnose":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            sess = store.get_session(args.session_id)
+            if sess is None:
+                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                return 1
+            diag = diagnose_session(sess)
+            if args.json:
+                print(json.dumps(diag, indent=2, ensure_ascii=False))
+                return 0
+            print(
+                f"Session {diag['session_id']}  |  Efficiency Grade: {diag['grade']} ({diag['score']}/100)  "
+                f"|  Cache Hit: {diag['cache_hit_ratio'] * 100:.1f}%  |  Errors: {diag['error_count']}"
+            )
+            if not diag["findings"]:
+                print("No friction or token-waste anomalies detected.")
+            for f in diag["findings"]:
+                print(f"  [{f['severity'].upper():7s}] {f['code']}: {f['title']} — {f['detail']}")
             return 0
 
         if args.command == "ui":

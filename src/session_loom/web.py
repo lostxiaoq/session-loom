@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .analytics import compute_analytics
+from .diagnostics import diagnose_session
 from .exporter import export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .redactor import redact_str
@@ -89,10 +90,14 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
                 if len(parts) == 1:
                     payload, _ = redact_session_payload(sess, redact=True)
+                    payload["diagnostics"] = diagnose_session(sess)
                     self._send_json(payload)
                     return
 
                 action = parts[1]
+                if action == "diagnose":
+                    self._send_json(diagnose_session(sess))
+                    return
                 if action == "handoff":
                     fmt = (qs.get("format") or ["markdown"])[0]
                     budget = int((qs.get("budget") or ["1800"])[0])

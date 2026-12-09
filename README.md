@@ -9,31 +9,44 @@
 
 > **[Try the Interactive Live Demo →](https://lostxiaoq.github.io/session-loom/)** *(runs 100% in your browser with sample multi-agent sessions — zero installation)*
 
+![session-loom interactive workbench](docs/screenshot-workbench.png)
+
+<details>
+<summary>View Cross-Agent Workspace Analytics screenshot</summary>
+
+![session-loom analytics](docs/screenshot-analytics.png)
+
+</details>
+
 ---
 
 ## Why `session-loom`?
 
-If you switch between **Claude Code**, **Codex CLI**, **Gemini CLI**, **Antigravity**, **Pi**, **Hermes**, and **OpenCode**, your engineering memory is scattered across seven incompatible folders and log schemas:
+If you switch between **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity**, **Gemini CLI**, **Cline / Roo Code**, **OpenCode**, **Aider**, **Pi**, and **Hermes**, your engineering memory is scattered across ten incompatible folders and log schemas:
 
 - **Context amnesia on handoff**: Hit a rate limit in Claude Code and switch to Codex? The next agent has no idea which files were edited, which commands failed, or what was decided.
 - **Fragmented history**: *"Where did we fix that Redis clock-skew bug last week?"* — nobody remembers which CLI they used.
+- **Hidden token waste**: Retry loops, file thrashing, and broken prompt caches burn budget silently without visibility.
 - **No safe way to share traces**: Raw transcripts leak API keys, Bearer tokens, and local home paths.
 
-`session-loom` fixes all three **locally, offline, with zero runtime dependencies** (pure Python 3.10+ stdlib + SQLite FTS5).
+`session-loom` fixes all four **locally, offline, with zero runtime dependencies** (pure Python 3.10+ stdlib + SQLite FTS5).
 
 ---
 
-## Supported Coding Agents (Auto-Discovered)
+## Supported Coding Agents (10 Auto-Discovered)
 
 | Agent | Default Local Path | Tokens & Cache | Tools & Errors | Thinking |
 | :--- | :--- | :---: | :---: | :---: |
 | **Claude Code** | `~/.claude/projects/*/*.jsonl` | Yes | Yes | Yes |
 | **OpenAI Codex CLI** | `~/.codex/sessions/**/*.jsonl` | Yes | Yes | Yes |
+| **Cursor** | `Cursor/User/{global,workspace}Storage/**/state.vscdb` *(read-only)* | — | — | — |
 | **Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Yes | Yes | Yes |
 | **Gemini CLI** | `~/.gemini/tmp/**/chats/session-*.{jsonl,json}` | Yes | Yes | Yes |
+| **Cline / Roo Code** | `Code/User/globalStorage/saoudrizwan.claude-dev/tasks/*/api_conversation_history.json` | — | Yes | — |
+| **OpenCode** | `~/.local/share/opencode/storage/session/**/*.json` | Yes | Yes | — |
+| **Aider** | `.aider.chat.history.md` | — | — | — |
 | **Pi Coding Agent** | `~/.pi/**/sessions/**/*.jsonl` | Yes | Yes | Yes |
 | **Hermes Agent** | `~/.hermes/state.db` *(read-only SQLite)* | Yes | Yes | Yes |
-| **OpenCode** | `~/.local/share/opencode/storage/session/**/*.json` | Yes | Yes | — |
 
 ---
 
@@ -53,6 +66,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handof
 
 # Export a self-contained, auto-redacted HTML replay to share with teammates
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
+
+# Diagnose retry loops, file thrashing, error bursts & cache waste (Grade A-D)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 
 # Cross-agent token, cache-hit, project hotspot & estimated API cost analytics
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats
@@ -94,6 +110,7 @@ Exposed MCP tools:
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
 - `get_session_trace(session_id, max_turns?)` — redacted turn-by-turn tool & response trace
 - `get_usage_analytics(agent?)` — cross-agent token, cache hit ratio, and project breakdown
+- `diagnose_session(session_id)` — detect retry loops, file thrashing, error bursts, context spikes & cache waste (grade A–D)
 
 ---
 

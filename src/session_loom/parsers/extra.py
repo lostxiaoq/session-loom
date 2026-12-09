@@ -1,0 +1,299 @@
+"""Additional parsers for Cursor, Cline / Roo Code, and Aider local session histories."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from ..models import Session, ToolCall, Turn
+from .common import (
+    detect_error_output,
+    finalize_session,
+    make_tool_call,
+    normalize_timestamp,
+    preview_text,
+)
+
+_AIDER_SESSION_SPLIT_RE = re.compile(r"^# aider chat started at (.+)$", re.MULTILINE)
+
+
+def _parse_aider_block(block: str, started: str) -> list[Turn]:
+    turns: list[Turn] = []
+    current_role = ""
+    buf: list[str] = []
+
+    def _flush() -> None:
+        nonlocal buf
+        text = "\n".join(buf).strip()
+        if text and current_role in ("user", "assistant"):
+            turns.append(Turn(index=0, role=current_role, timestamp=started, text=text))
+        buf = []
+
+    for line in block.splitlines():
+        if line.startswith("#### "):
+            _flush()
+            current_role = "user"
+            buf.append(line[5:].strip())
+        elif line.startswith("> "):
+            if current_role == "user":
+                _flush()
+                current_role = "assistant"
+            buf.append(line[2:])
+        else:
+            if current_role == "user" and line.strip() == "":
+                _flush()
+                current_role = "assistant"
+            elif not current_role and line.strip():
+                current_role = "assistant"
+                buf.append(line)
+            else:
+                buf.append(line)
+    _flush()
+    return turns
+
+
+def parse_aider_history(path: Path) -> list[Session]:
+    """Parse `.aider.chat.history.md` into one Session per `# aider chat started at ...` block."""
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+
+    matches = list(_AIDER_SESSION_SPLIT_RE.finditer(raw))
+    if not matches:
+        return []
+
+    sessions: list[Session] = []
+    cwd = str(path.parent)
+    project = path.parent.name or "aider"
+
+    for idx, m in enumerate(matches):
+        started = m.group(1).strip()
+        start_pos = m.end()
+        end_pos = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
+        block = raw[start_pos:end_pos].strip()
+        if not block:
+            continue
+
+        turns = _parse_aider_block(block, started)
+        if not turns:
+            continue
+
+        safe_ts = re.sub(r"[^0-9A-Za-z]+", "-", started).strip("-") or str(idx)
+        s = Session(
+            id=f"aider:{project}-{safe_ts}",
+            agent="aider",
+            source_path=f"{path}#{idx}",
+            project=project,
+            cwd=cwd,
+            started_at=started,
+            updated_at=started,
+            turns=turns,
+        )
+        sessions.append(finalize_session(s, path))
+
+    return sessions
+
+
+def parse_cline_task(task_dir: Path) -> Session | None:
+    """Parse a Cline / Roo Code task directory (`api_conversation_history.json`)."""
+    api_file = task_dir / "api_conversation_history.json"
+    if not api_file.is_file():
+        return None
+    try:
+        messages = json.loads(api_file.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(messages, list):
+        return None
+
+    turns: list[Turn] = []
+    tool_calls_by_id: dict[str, ToolCall] = {}
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        ts = normalize_timestamp(msg.get("ts") or msg.get("timestamp"))
+        content = msg.get("content")
+        texts: list[str] = []
+        tcs: list[ToolCall] = []
+
+        if isinstance(content, str):
+            if content.strip():
+                texts.append(content.strip())
+        elif isinstance(content, list):
+            for item in content:
+                if not isinstance(item, dict):
+                    continue
+                itype = item.get("type")
+                if itype == "text" and item.get("text"):
+                    texts.append(str(item["text"]).strip())
+                elif itype == "tool_use":
+                    cid = str(item.get("id") or "")
+                    tc = make_tool_call(
+                        name=str(item.get("name") or "tool"),
+                        raw_args=item.get("input"),
+                        call_id=cid,
+                    )
+                    tcs.append(tc)
+                    if cid:
+                        tool_calls_by_id[cid] = tc
+                elif itype == "tool_result":
+                    cid = str(item.get("tool_use_id") or "")
+                    out_raw = item.get("content")
+                    out_str = out_raw if isinstance(out_raw, str) else json.dumps(out_raw, ensure_ascii=False)
+                    if cid and cid in tool_calls_by_id:
+                        tc = tool_calls_by_id[cid]
+                        tc.output_preview = preview_text(out_str, 400)
+                        tc.is_error = tc.is_error or bool(item.get("is_error")) or detect_error_output(out_str)
+
+        if texts or tcs:
+            turns.append(
+                Turn(
+                    index=0,
+                    role=role,
+                    timestamp=ts,
+                    text="\n\n".join(texts),
+                    tool_calls=tcs,
+                )
+            )
+
+    if not turns:
+        return None
+
+    session = Session(
+        id=f"cline:{task_dir.name}",
+        agent="cline",
+        source_path=str(api_file),
+        turns=turns,
+    )
+    return finalize_session(session, api_file)
+
+
+def parse_cursor_vscdb(db_path: Path, limit: int = 100) -> list[Session]:
+    """Read Cursor Composer / Chat threads read-only from `state.vscdb`."""
+    if not db_path.is_file():
+        return []
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return []
+
+    sessions: list[Session] = []
+    try:
+        tables = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        st = db_path.stat()
+
+        # Newer Cursor builds store composer sessions in `cursorDiskKV` under `composerData:*`.
+        if "cursorDiskKV" in tables:
+            rows = conn.execute(
+                "SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%' LIMIT ?",
+                (limit,),
+            ).fetchall()
+            for key, raw_val in rows:
+                sess = _parse_cursor_composer_blob(str(key), raw_val, db_path, st)
+                if sess is not None:
+                    sessions.append(sess)
+
+        # Workspace-level fallback in `ItemTable` under `aiService.prompts` / `workbench.panel.aichat.view.aichat.chatdata`.
+        if not sessions and "ItemTable" in tables:
+            row = conn.execute(
+                "SELECT value FROM ItemTable WHERE key = 'workbench.panel.aichat.view.aichat.chatdata'"
+            ).fetchone()
+            if row and row[0]:
+                try:
+                    data = json.loads(row[0])
+                except json.JSONDecodeError:
+                    data = {}
+                for tab in (data.get("tabs") or [])[:limit]:
+                    if not isinstance(tab, dict):
+                        continue
+                    turns: list[Turn] = []
+                    for bubble in tab.get("bubbles") or []:
+                        if not isinstance(bubble, dict):
+                            continue
+                        btype = str(bubble.get("type") or "")
+                        role = "user" if btype == "user" else "assistant"
+                        text = str(bubble.get("text") or bubble.get("rawText") or "").strip()
+                        if text:
+                            turns.append(
+                                Turn(
+                                    index=0,
+                                    role=role,
+                                    timestamp=normalize_timestamp(bubble.get("timestamp")),
+                                    text=text,
+                                    model=str(bubble.get("modelType") or ""),
+                                )
+                            )
+                    if not turns:
+                        continue
+                    tid = str(tab.get("tabId") or tab.get("id") or len(sessions))
+                    s = Session(
+                        id=f"cursor:{tid}",
+                        agent="cursor",
+                        source_path=f"{db_path}#{tid}",
+                        title=str(tab.get("chatTitle") or ""),
+                        file_mtime=st.st_mtime,
+                        file_size=st.st_size,
+                        turns=turns,
+                    )
+                    sessions.append(finalize_session(s))
+    finally:
+        conn.close()
+
+    return sessions
+
+
+def _parse_cursor_composer_blob(
+    key: str, raw_val: Any, db_path: Path, st: Any
+) -> Session | None:
+    if not raw_val:
+        return None
+    try:
+        doc = json.loads(raw_val if isinstance(raw_val, str) else raw_val.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+
+    turns: list[Turn] = []
+    for msg in doc.get("conversation") or []:
+        if not isinstance(msg, dict):
+            continue
+        mtype = msg.get("type")
+        role = "user" if mtype in (1, "user") else "assistant"
+        text = str(msg.get("text") or "").strip()
+        if text:
+            turns.append(
+                Turn(
+                    index=0,
+                    role=role,
+                    timestamp=normalize_timestamp(msg.get("timestamp") or msg.get("createdAt")),
+                    text=text,
+                    model=str(msg.get("modelName") or ""),
+                )
+            )
+    if not turns:
+        return None
+
+    cid = str(doc.get("composerId") or key.split(":", 1)[-1])
+    s = Session(
+        id=f"cursor:{cid}",
+        agent="cursor",
+        source_path=f"{db_path}#{cid}",
+        title=str(doc.get("name") or ""),
+        started_at=normalize_timestamp(doc.get("createdAt")),
+        updated_at=normalize_timestamp(doc.get("lastUpdatedAt")),
+        file_mtime=st.st_mtime,
+        file_size=st.st_size,
+        turns=turns,
+    )
+    return finalize_session(s)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .analytics import compute_analytics
+from .diagnostics import diagnose_session
 from .exporter import redact_session_payload
 from .handoff import generate_handoff
 from .models import Session, TokenUsage, ToolCall, Turn
@@ -356,6 +357,7 @@ def generate_demo_html(output_path: Path) -> Path:
     handoffs: dict[str, dict[str, str]] = {}
     for s in samples:
         payload, _ = redact_session_payload(s, redact=True)
+        payload["diagnostics"] = diagnose_session(s)
         redacted_sessions.append(payload)
         handoffs[s.id] = {
             "markdown": generate_handoff(s, fmt="markdown", redact=True),
