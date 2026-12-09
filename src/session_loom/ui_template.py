@@ -349,8 +349,10 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
-      <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill AGENTS.md</button>
+      <button class="btn" id="btn-compare" title="Compare two sessions side by side (c)">Compare</button>
+      <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill</button>
       <button class="btn" id="btn-stats">Analytics</button>
+      <button class="btn hide-sm" id="btn-live" title="Toggle live 5s auto-sync">Live</button>
       <button class="btn hide-sm" id="btn-sync">Sync</button>
       <button class="btn" id="btn-theme" title="Toggle theme (t)">Theme</button>
     </div>
@@ -438,6 +440,25 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   </div>
 </div>
 
+<!-- Compare Two Sessions Modal -->
+<div class="modal-backdrop" id="compare-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>Cross-Agent Session Diff</strong>
+      <button class="btn" data-close="compare-modal">Close</button>
+    </div>
+    <div class="modal-controls">
+      <label style="font-size:12px;color:var(--muted)">Left:
+        <select id="cmp-left" class="btn" style="padding:3px 8px;max-width:280px"></select>
+      </label>
+      <label style="font-size:12px;color:var(--muted)">Right:
+        <select id="cmp-right" class="btn" style="padding:3px 8px;max-width:280px"></select>
+      </label>
+    </div>
+    <div class="modal-body" id="compare-body"></div>
+  </div>
+</div>
+
 {embedded}
 <script>
 const AGENT_COLORS = {{
@@ -459,6 +480,7 @@ if (DEMO) {{
   document.getElementById('mode-badge').style.display = 'inline-block';
   document.getElementById('demo-strip').classList.add('visible');
   document.getElementById('btn-sync').style.display = 'none';
+  document.getElementById('btn-live').style.display = 'none';
 }}
 
 const state = {{
@@ -505,6 +527,30 @@ function demoApi(path) {{
       if (k.toLowerCase() === fq || k.toLowerCase().includes(fq)) return v;
     }}
     return {{ query: fq, total_matches: 0, matches: [] }};
+  }}
+  if (u.pathname === '/api/compare') {{
+    const l = DEMO.sessions.find(s => s.id === u.searchParams.get('left'));
+    const r = DEMO.sessions.find(s => s.id === u.searchParams.get('right'));
+    if (!l || !r) throw new Error('Not found');
+    const le = new Set(l.files_edited || []), re = new Set(r.files_edited || []);
+    return {{
+      left: {{ ...l, total_tokens: l.usage.total_tokens, cache_hit_ratio: l.usage.cache_hit_ratio, efficiency_grade: l.diagnostics?.grade || 'A', efficiency_score: l.diagnostics?.score ?? 100 }},
+      right: {{ ...r, total_tokens: r.usage.total_tokens, cache_hit_ratio: r.usage.cache_hit_ratio, efficiency_grade: r.diagnostics?.grade || 'A', efficiency_score: r.diagnostics?.score ?? 100 }},
+      delta: {{
+        turns: r.turn_count - l.turn_count,
+        tool_calls: r.tool_call_count - l.tool_call_count,
+        errors: r.error_count - l.error_count,
+        total_tokens: r.usage.total_tokens - l.usage.total_tokens,
+        cache_hit_ratio: (r.usage.cache_hit_ratio || 0) - (l.usage.cache_hit_ratio || 0),
+        estimated_cost_usd: (r.estimated_cost_usd || 0) - (l.estimated_cost_usd || 0),
+        efficiency_score: (r.diagnostics?.score ?? 100) - (l.diagnostics?.score ?? 100),
+      }},
+      files: {{
+        shared_edited: [...le].filter(x => re.has(x)),
+        only_left_edited: [...le].filter(x => !re.has(x)),
+        only_right_edited: [...re].filter(x => !le.has(x)),
+      }},
+    }};
   }}
   if (u.pathname === '/api/sessions') {{
     const ag = u.searchParams.get('agent') || '';
@@ -710,7 +756,8 @@ function renderSessionDetail() {{
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
-          <button class="btn" id="btn-export-html">Export Redacted HTML (e)</button>
+          <button class="btn" id="btn-export-html">Export HTML (e)</button>
+          <button class="btn" id="btn-export-md">Export .md</button>
         </div>
       </div>
       <div class="kpi-grid">
@@ -743,6 +790,7 @@ function renderSessionDetail() {{
   }}));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
+  document.getElementById('btn-export-md').addEventListener('click', downloadMarkdown);
 
   if (state.highlightTurn !== null) {{
     const target = document.getElementById('turn-' + state.highlightTurn);
@@ -917,6 +965,68 @@ function downloadReplayHtml() {{
   window.location.href = `/api/sessions/${{encodeURIComponent(state.selectedId)}}/export`;
 }}
 
+function downloadMarkdown() {{
+  if (!state.selectedId) return;
+  if (DEMO) {{
+    const s = state.selectedSession;
+    const md = `# ${{s.title}}\\n\\n- Agent: ${{s.agent}}\\n- Project: ${{s.project}}\\n\\n` + (s.turns||[]).map(t => `### #${{t.index+1}} ${{t.role}}\\n\\n${{t.text||''}}`).join('\\n\\n');
+    const blob = new Blob([md], {{ type: 'text/markdown' }});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = state.selectedId.replace(/[:/]/g, '_') + '.md';
+    a.click();
+    return;
+  }}
+  window.location.href = `/api/sessions/${{encodeURIComponent(state.selectedId)}}/export?format=markdown`;
+}}
+
+async function openCompareModal() {{
+  if (state.sessions.length < 2) return;
+  const opts = state.sessions.slice(0, 60).map(s => `<option value="${{esc(s.id)}}">[${{esc(s.agent)}}] ${{esc(s.title.slice(0, 46))}}</option>`).join('');
+  const selL = document.getElementById('cmp-left');
+  const selR = document.getElementById('cmp-right');
+  selL.innerHTML = opts;
+  selR.innerHTML = opts;
+  const claudeS = state.sessions.find(s => s.agent === 'claude');
+  const codexS = state.sessions.find(s => s.agent === 'codex');
+  selL.value = (state.selectedId && state.selectedId !== state.sessions[1]?.id) ? state.selectedId : (claudeS?.id || state.sessions[0].id);
+  selR.value = (selL.value === claudeS?.id && codexS) ? codexS.id : (state.sessions.find(s => s.id !== selL.value)?.id || state.sessions[1].id);
+  document.getElementById('compare-modal').classList.add('open');
+  await refreshCompare();
+}}
+
+async function refreshCompare() {{
+  const l = document.getElementById('cmp-left').value;
+  const r = document.getElementById('cmp-right').value;
+  const body = document.getElementById('compare-body');
+  if (!l || !r) return;
+  const d = await apiGet(`/api/compare?left=${{encodeURIComponent(l)}}&right=${{encodeURIComponent(r)}}`);
+  const sgn = (n, fmt = x => String(x)) => (n > 0 ? '+' : (n < 0 ? '-' : '')) + fmt(Math.abs(n || 0));
+  const rows = [
+    ['Agent', d.left.agent, d.right.agent, '—'],
+    ['Model', d.left.model || 'n/a', d.right.model || 'n/a', '—'],
+    ['Turns', d.left.turn_count, d.right.turn_count, sgn(d.delta.turns)],
+    ['Tool Calls', d.left.tool_call_count, d.right.tool_call_count, sgn(d.delta.tool_calls)],
+    ['Errors', d.left.error_count, d.right.error_count, sgn(d.delta.errors)],
+    ['Total Tokens', fmtTok(d.left.total_tokens), fmtTok(d.right.total_tokens), sgn(d.delta.total_tokens, fmtTok)],
+    ['Cache Hit', Math.round((d.left.cache_hit_ratio||0)*100)+'%', Math.round((d.right.cache_hit_ratio||0)*100)+'%', sgn(Math.round((d.delta.cache_hit_ratio||0)*100))+'%'],
+    ['Est. Cost', '$'+(d.left.estimated_cost_usd||0).toFixed(4), '$'+(d.right.estimated_cost_usd||0).toFixed(4), sgn(d.delta.estimated_cost_usd, x => '$'+Math.abs(x).toFixed(4))],
+    ['Efficiency', `${{d.left.efficiency_grade}} (${{d.left.efficiency_score}})`, `${{d.right.efficiency_grade}} (${{d.right.efficiency_score}})`, sgn(d.delta.efficiency_score)],
+  ];
+  body.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px">
+      <thead><tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:left">
+        <th style="padding:7px 8px">Metric</th><th style="padding:7px 8px">Left</th><th style="padding:7px 8px">Right</th><th style="padding:7px 8px">Delta</th>
+      </tr></thead>
+      <tbody>${{rows.map(rw => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 8px;color:var(--muted)">${{rw[0]}}</td><td style="padding:7px 8px">${{esc(rw[1])}}</td><td style="padding:7px 8px">${{esc(rw[2])}}</td><td style="padding:7px 8px;font-weight:700">${{esc(rw[3])}}</td></tr>`).join('')}}</tbody>
+    </table>
+    <div style="margin-top:14px;display:grid;gap:8px;font-size:12px">
+      <div><strong>Shared Edited Files (${{d.files.shared_edited.length}}):</strong> ${{d.files.shared_edited.map(f => `<span class="file-pill edited">${{esc(f)}}</span>`).join(' ') || '<span style="color:var(--muted)">None</span>'}}</div>
+      <div><strong>Only Left (${{d.files.only_left_edited.length}}):</strong> ${{d.files.only_left_edited.map(f => `<span class="file-pill">${{esc(f)}}</span>`).join(' ') || '<span style="color:var(--muted)">None</span>'}}</div>
+      <div><strong>Only Right (${{d.files.only_right_edited.length}}):</strong> ${{d.files.only_right_edited.map(f => `<span class="file-pill">${{esc(f)}}</span>`).join(' ') || '<span style="color:var(--muted)">None</span>'}}</div>
+    </div>`;
+}}
+
 async function refreshList() {{
   const q = state.query.trim();
   if (q) {{
@@ -947,6 +1057,29 @@ document.getElementById('global-search').addEventListener('input', e => {{
 }});
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
 document.getElementById('btn-distill').addEventListener('click', () => openDistillModal());
+document.getElementById('btn-compare').addEventListener('click', openCompareModal);
+document.getElementById('cmp-left').addEventListener('change', refreshCompare);
+document.getElementById('cmp-right').addEventListener('change', refreshCompare);
+let liveTimer = null;
+document.getElementById('btn-live').addEventListener('click', e => {{
+  if (DEMO) return;
+  if (liveTimer) {{
+    clearInterval(liveTimer);
+    liveTimer = null;
+    e.target.classList.remove('shield-ok');
+    e.target.textContent = 'Live';
+  }} else {{
+    e.target.classList.add('shield-ok');
+    e.target.textContent = '● Live';
+    liveTimer = setInterval(async () => {{
+      const rep = await fetch('/api/sync', {{ method: 'POST' }}).then(x => x.json());
+      if (rep.indexed_sessions > 0) {{
+        state.sessions = await apiGet('/api/sessions?limit=200');
+        await refreshList();
+      }}
+    }}, 5000);
+  }}
+}});
 document.getElementById('brand-home').addEventListener('click', () => {{
   if (state.selectedId) selectSession(state.selectedId);
 }});
@@ -1018,6 +1151,7 @@ document.addEventListener('keydown', e => {{
   if (e.key === 't') document.getElementById('btn-theme').click();
   else if (e.key === 'h') openHandoffModal();
   else if (e.key === 'd') openDistillModal();
+  else if (e.key === 'c') openCompareModal();
   else if (e.key === 'e') downloadReplayHtml();
   else if (e.key === 'j' || e.key === 'k') {{
     const items = Array.from(document.querySelectorAll('.s-item'));

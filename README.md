@@ -75,6 +75,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <
 
 # 10. Live-watch active coding agents with real-time friction alerts & optional vault auto-archive
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom watch --auto-archive
+
+# 11. Run environment diagnostics across all 10 agent paths, index DB, vault & retention shield
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom doctor
 ```
 
 Or install globally (also registers the short `sloom` alias):
@@ -150,6 +153,7 @@ Exposed MCP tools (9 total):
 | `/` | Focus global cross-agent search |
 | `j` / `k` | Navigate sessions |
 | `h` | Open Cross-Agent Handoff modal (Markdown / XML / JSON + token budget slider) |
+| `c` | Open Cross-Agent Session Diff / Compare modal |
 | `d` | Open `AGENTS.md` Project Memory Distiller |
 | `e` | Download standalone redacted HTML replay |
 | `t` | Toggle dark carbon / warm paper theme |

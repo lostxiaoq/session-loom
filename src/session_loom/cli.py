@@ -14,6 +14,7 @@ from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_
 from .compare import compare_sessions, format_comparison_markdown
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
+from .doctor import format_doctor_text, run_doctor
 from .exporter import export_markdown, export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
@@ -186,6 +187,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--host", default="127.0.0.1")
     sp_ui.add_argument("--port", type=int, default=4318)
     sp_ui.add_argument("--no-open", action="store_true", help="Do not open browser automatically.")
+
+    # doctor
+    sp_doc = sub.add_parser(
+        "doctor",
+        help="Check all 10 local coding agent paths, index DB health, vault count & 30-day retention status.",
+    )
+    sp_doc.add_argument("--json", action="store_true")
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
@@ -526,6 +534,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "ui":
             _ensure_indexed(store, no_sync=args.no_sync)
             serve_ui(store, host=args.host, port=args.port, open_browser=not args.no_open)
+            return 0
+
+        if args.command == "doctor":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            rep = run_doctor(store)
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_doctor_text(rep))
             return 0
 
         if args.command == "mcp":

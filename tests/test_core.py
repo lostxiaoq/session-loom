@@ -18,6 +18,7 @@ from session_loom.compare import compare_sessions, format_comparison_markdown
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
 from session_loom.diagnostics import diagnose_session
 from session_loom.distill import blame_file, distill_project_memory
+from session_loom.doctor import format_doctor_text, run_doctor
 from session_loom.exporter import export_markdown, export_standalone_html
 from session_loom.handoff import generate_handoff
 from session_loom.mcp_server import McpServer
@@ -294,6 +295,30 @@ def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:
     assert res["grade"] in ("C", "D")
 
 
+def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    claude_dir = fake_home / ".claude" / "projects" / "demo-proj"
+    claude_dir.mkdir(parents=True, exist_ok=True)
+    (claude_dir / "sess1.jsonl").write_text('{"type":"user","message":{"content":"hi"}}\n', encoding="utf-8")
+    vault = tmp_path / "vault"
+
+    with SessionStore(tmp_path / "doc.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        rep = run_doctor(store, home=fake_home, vault_dir=vault)
+        assert rep["version"]
+        assert "claude" in rep["detected_agents"]
+        assert len(rep["agents"]) == 10
+        assert rep["db_size_bytes"] > 0
+        assert rep["claude_retention"]["at_risk_default_30d"] is True
+
+        txt = format_doctor_text(rep)
+        assert "session-loom doctor" in txt
+        assert "Claude Code Retention Shield:" in txt
+
+
 def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
     demo_out = generate_demo_html(tmp_path / "docs" / "index.html")
     demo_html = demo_out.read_text(encoding="utf-8")
@@ -341,6 +366,29 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/stats", timeout=5) as r:
                 stats = json.loads(r.read().decode("utf-8"))
                 assert stats["total_sessions"] == 6
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/doctor", timeout=5) as r:
+                doc = json.loads(r.read().decode("utf-8"))
+                assert len(doc["agents"]) == 10
+                assert "claude_retention" in doc
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/compare?left=claude:a91f4c20-8e31-41b2&right=codex:019df41b-7c02-71a0",
+                timeout=5,
+            ) as r:
+                cmp_res = json.loads(r.read().decode("utf-8"))
+                assert cmp_res["left"]["agent"] == "claude"
+                assert cmp_res["right"]["agent"] == "codex"
+                assert "src/locks/redis_lock.py" in cmp_res["files"]["shared_edited"]
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/export?format=markdown",
+                timeout=5,
+            ) as r:
+                md_out = r.read().decode("utf-8")
+                assert md_out.startswith("---\n")
+                assert "sk-ant-api03-DemoSecretKey" not in md_out
+                assert "[REDACTED:ANTHROPIC_KEY]" in md_out
         finally:
             server.shutdown()
             server.server_close()

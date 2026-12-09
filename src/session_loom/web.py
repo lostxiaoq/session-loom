@@ -14,6 +14,7 @@ from .archive import archive_sessions, audit_claude_retention
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
+from .doctor import run_doctor
 from .exporter import export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .redactor import redact_str
@@ -62,6 +63,10 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/guard":
                 self._send_json(audit_claude_retention(store).to_dict())
+                return
+
+            if path == "/api/doctor":
+                self._send_json(run_doctor(store))
                 return
 
             if path == "/api/blame":
