@@ -11,9 +11,10 @@ from typing import Any
 
 from .analytics import compute_analytics
 from .archive import archive_sessions, audit_claude_retention
+from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
-from .exporter import export_standalone_html, redact_session_payload
+from .exporter import export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .redactor import redact_str
 from .store import SessionStore
@@ -76,6 +77,17 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 self._send_json({"project": proj, "content": content})
                 return
 
+            if path == "/api/compare":
+                lid = (qs.get("left") or [""])[0]
+                rid = (qs.get("right") or [""])[0]
+                left = store.get_session(lid) if lid else None
+                right = store.get_session(rid) if rid else None
+                if left is None or right is None:
+                    self._send_json({"error": "Both left and right sessions must exist"}, status=404)
+                    return
+                self._send_json(compare_sessions(left, right))
+                return
+
             if path == "/api/sessions":
                 agent = (qs.get("agent") or [None])[0]
                 project = (qs.get("project") or [None])[0]
@@ -125,6 +137,18 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                     return
 
                 if action == "export":
+                    fmt = (qs.get("format") or ["html"])[0]
+                    if fmt == "markdown":
+                        md_str = export_markdown(sess, redact=True)
+                        raw = md_str.encode("utf-8")
+                        safe_name = sess.id.replace(":", "_").replace("/", "_") + ".md"
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
                     html_str = export_standalone_html(sess, redact=True)
                     safe_name = sess.id.replace(":", "_").replace("/", "_") + "-replay.html"
                     self._send_html(html_str.encode("utf-8"), filename=safe_name)

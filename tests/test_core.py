@@ -14,10 +14,11 @@ from session_loom.archive import (
     archive_sessions,
     audit_claude_retention,
 )
+from session_loom.compare import compare_sessions, format_comparison_markdown
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
 from session_loom.diagnostics import diagnose_session
 from session_loom.distill import blame_file, distill_project_memory
-from session_loom.exporter import export_standalone_html
+from session_loom.exporter import export_markdown, export_standalone_html
 from session_loom.handoff import generate_handoff
 from session_loom.mcp_server import McpServer
 from session_loom.models import Session, TokenUsage, ToolCall, Turn
@@ -124,6 +125,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "diagnose_session",
             "blame_file",
             "distill_project_memory",
+            "compare_sessions",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -242,6 +244,27 @@ def test_blame_file_and_distill_project_memory(tmp_path: Path) -> None:
         assert "src/locks/redis_lock.py" in distilled
         assert "pytest tests/test_redis_lock.py" in distilled
         assert "sk-ant-api03-DemoSecretKey" not in distilled
+
+
+def test_compare_sessions_and_markdown_export() -> None:
+    samples = build_sample_sessions()
+    claude_s = [s for s in samples if s.agent == "claude"][0]
+    codex_s = [s for s in samples if s.agent == "codex"][0]
+
+    comp = compare_sessions(claude_s, codex_s)
+    assert comp["left"]["agent"] == "claude"
+    assert comp["right"]["agent"] == "codex"
+    assert "src/locks/redis_lock.py" in comp["files"]["shared_edited"]
+    assert "src/metrics.py" in comp["files"]["only_right_edited"]
+
+    md_table = format_comparison_markdown(comp)
+    assert "# Cross-Agent Session Comparison" in md_table
+    assert "src/locks/redis_lock.py" in md_table
+
+    md_export = export_markdown(claude_s, redact=True)
+    assert md_export.startswith("---\n")
+    assert "sk-ant-api03-DemoSecretKey" not in md_export
+    assert "[REDACTED:ANTHROPIC_KEY]" in md_export
 
 
 def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:

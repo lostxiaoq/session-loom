@@ -41,6 +41,57 @@ def redact_session_payload(session: Session, *, redact: bool = True) -> tuple[di
     return raw, total_redactions
 
 
+def export_markdown(session: Session, *, redact: bool = True) -> str:
+    """Export an auto-redacted, Obsidian/GitHub-ready Markdown transcript."""
+    payload, redaction_count = redact_session_payload(session, redact=redact)
+    u = payload["usage"]
+    lines = [
+        "---",
+        f'session_id: "{payload["id"]}"',
+        f'agent: "{payload["agent"]}"',
+        f'project: "{payload["project"]}"',
+        f'model: "{payload["model"]}"',
+        f'updated_at: "{payload["updated_at"]}"',
+        f"turns: {payload['turn_count']}",
+        f"total_tokens: {u['total_tokens']}",
+        f"estimated_cost_usd: {payload['estimated_cost_usd']}",
+        f"secrets_redacted: {redaction_count}",
+        "---",
+        "",
+        f"# {payload['title'] or payload['id']}",
+        "",
+        f"- **Agent**: `{payload['agent']}` · **Project**: `{payload['project']}` · **Model**: `{payload['model'] or 'n/a'}`",
+        f"- **Tokens**: {u['total_tokens']:,} (cache hit {u['cache_hit_ratio'] * 100:.1f}%) · **Est. Cost**: `${payload['estimated_cost_usd']:.4f}`",
+        "",
+    ]
+    if payload["files_edited"]:
+        lines.append("## Files Edited")
+        lines.extend(f"- `{p}`" for p in payload["files_edited"])
+        lines.append("")
+    lines.append("## Transcript")
+    for t in payload["turns"]:
+        lines.append("")
+        lines.append(f"### Turn #{t['index'] + 1} · {t['role'].upper()} ({t['timestamp'] or 'n/a'})")
+        if t["text"]:
+            lines.append("")
+            lines.append(t["text"])
+        if t["thinking"]:
+            lines.append("")
+            lines.append("<details><summary>Thinking / Reasoning</summary>")
+            lines.append("")
+            lines.append("```text")
+            lines.append(t["thinking"])
+            lines.append("```")
+            lines.append("</details>")
+        for tc in t["tool_calls"]:
+            err = " **[ERROR]**" if tc["is_error"] else ""
+            lines.append(f"- `{tc['name']}` (`{tc['kind']}`): `{tc['arguments_preview']}`{err}")
+            if tc["output_preview"]:
+                lines.append(f"  > {tc['output_preview'].splitlines()[0][:200]}")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def export_standalone_html(session: Session, *, redact: bool = True) -> str:
     """Render a completely self-contained, redacted, interactive HTML session replay."""
     payload, redaction_count = redact_session_payload(session, redact=redact)

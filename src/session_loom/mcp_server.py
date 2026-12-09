@@ -8,6 +8,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .analytics import compute_analytics
+from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
@@ -122,6 +123,18 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "max_sessions": {"type": "integer", "default": 30, "minimum": 1, "maximum": 100},
             },
             "required": ["project"],
+        },
+    },
+    {
+        "name": "compare_sessions",
+        "description": "Compare two coding sessions side by side across agents or models (tokens, cache hit, cost, efficiency grade, and shared vs unique edited files).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "left_id": {"type": "string", "description": "Left session ID or prefix."},
+                "right_id": {"type": "string", "description": "Right session ID or prefix."},
+            },
+            "required": ["left_id", "right_id"],
         },
     },
 ]
@@ -316,6 +329,19 @@ class McpServer:
                 max_sessions=int(args.get("max_sessions") or 30),
                 fmt="markdown",
             )
+
+        if name == "compare_sessions":
+            lid = str(args.get("left_id") or "").strip()
+            rid = str(args.get("right_id") or "").strip()
+            if not lid or not rid:
+                raise ValueError("left_id and right_id are required")
+            left = self.store.get_session(lid)
+            right = self.store.get_session(rid)
+            if left is None:
+                raise ValueError(f"Left session not found: {lid}")
+            if right is None:
+                raise ValueError(f"Right session not found: {rid}")
+            return json.dumps(compare_sessions(left, right), indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 

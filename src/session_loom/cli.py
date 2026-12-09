@@ -11,9 +11,10 @@ from pathlib import Path
 from . import __version__
 from .analytics import compute_analytics
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
+from .compare import compare_sessions, format_comparison_markdown
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
-from .exporter import export_standalone_html
+from .exporter import export_markdown, export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
 from .parsers import SUPPORTED_AGENTS
@@ -99,10 +100,31 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ho.add_argument("-o", "--output", type=Path, default=None)
 
     # export
-    sp_exp = sub.add_parser("export", help="Export a self-contained redacted HTML replay.")
+    sp_exp = sub.add_parser(
+        "export",
+        help="Export a self-contained redacted HTML replay or Markdown transcript (auto-detected by .md/.html).",
+    )
     sp_exp.add_argument("session_id", help="Session ID or prefix.")
-    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html file path.")
+    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html or .md path.")
     sp_exp.add_argument("--no-redact", action="store_true")
+
+    # diff
+    sp_diff = sub.add_parser(
+        "diff",
+        help="Compare two coding sessions side by side (tokens, cache hit, cost, efficiency & edited files).",
+    )
+    sp_diff.add_argument("left_id", help="Left session ID or prefix.")
+    sp_diff.add_argument("right_id", help="Right session ID or prefix.")
+    sp_diff.add_argument("--json", action="store_true")
+
+    # watch
+    sp_watch = sub.add_parser(
+        "watch",
+        help="Live-watch local coding agents, printing new/updated sessions and friction alerts in real time.",
+    )
+    sp_watch.add_argument("--interval", type=float, default=3.0, help="Poll interval in seconds.")
+    sp_watch.add_argument("--auto-archive", action="store_true", help="Automatically archive updates to the local vault.")
+    sp_watch.add_argument("--once", action="store_true", help="Run a single watch pass and exit (useful for cron/scripts).")
 
     # stats
     sp_stats = sub.add_parser("stats", help="Show cross-agent token, cache, and cost analytics.")
@@ -303,10 +325,71 @@ def main(argv: Sequence[str] | None = None) -> int:
             if sess is None:
                 print(f"Session not found: {args.session_id}", file=sys.stderr)
                 return 1
-            html_out = export_standalone_html(sess, redact=not args.no_redact)
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(html_out, encoding="utf-8")
-            print(f"Exported standalone HTML replay to {args.output}")
+            if args.output.suffix.lower() in (".md", ".markdown"):
+                out_text = export_markdown(sess, redact=not args.no_redact)
+                args.output.write_text(out_text, encoding="utf-8")
+                print(f"Exported redacted Markdown transcript to {args.output}")
+            else:
+                out_text = export_standalone_html(sess, redact=not args.no_redact)
+                args.output.write_text(out_text, encoding="utf-8")
+                print(f"Exported standalone HTML replay to {args.output}")
+            return 0
+
+        if args.command == "diff":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            left = store.get_session(args.left_id)
+            right = store.get_session(args.right_id)
+            if left is None:
+                print(f"Left session not found: {args.left_id}", file=sys.stderr)
+                return 1
+            if right is None:
+                print(f"Right session not found: {args.right_id}", file=sys.stderr)
+                return 1
+            comp = compare_sessions(left, right)
+            if args.json:
+                print(json.dumps(comp, indent=2, ensure_ascii=False))
+            else:
+                print(format_comparison_markdown(comp))
+            return 0
+
+        if args.command == "watch":
+            import time
+
+            print(
+                f"Watching local coding agents every {args.interval:.1f}s "
+                f"(auto-archive={'on' if args.auto_archive else 'off'})… Press Ctrl+C to stop."
+            )
+            seen_turns: dict[str, int] = {
+                s["id"]: int(s["turn_count"]) for s in store.list_sessions(limit=500)
+            }
+            try:
+                while True:
+                    rep = store.sync()
+                    if rep.indexed_sessions > 0:
+                        for s in store.list_sessions(limit=50):
+                            prev = seen_turns.get(s["id"], -1)
+                            cur_t = int(s["turn_count"])
+                            if cur_t != prev:
+                                seen_turns[s["id"]] = cur_t
+                                full = store.get_session(s["id"])
+                                diag = diagnose_session(full) if full else {"grade": "?", "findings": []}
+                                flag = (
+                                    f" ⚠️ {diag['findings'][0]['title']}"
+                                    if diag["findings"]
+                                    else f" Grade {diag['grade']}"
+                                )
+                                print(
+                                    f"[{s['agent']:11s}] {s['project'][:16]:16s} | "
+                                    f"{cur_t:3d}t {_fmt_tokens(s['usage']['total_tokens']):>6s} |{flag} | {s['title'][:48]}"
+                                )
+                        if args.auto_archive:
+                            archive_sessions(store)
+                    if args.once:
+                        break
+                    time.sleep(max(0.5, args.interval))
+            except KeyboardInterrupt:
+                print("\nStopped watching.")
             return 0
 
         if args.command == "stats":

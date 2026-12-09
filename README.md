@@ -66,8 +66,15 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handof
 # 7. Diagnose retry loops, file thrashing & cache waste (Grade A-D)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 
-# 8. Export a self-contained, auto-redacted HTML replay to share with teammates
+# 8. Export a self-contained HTML replay or Obsidian-ready Markdown transcript (auto-redacted)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o notes.md
+
+# 9. Compare two sessions side by side (e.g. Claude Code vs Codex on the same feature)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <left-id> <right-id>
+
+# 10. Live-watch active coding agents with real-time friction alerts & optional vault auto-archive
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom watch --auto-archive
 ```
 
 Or install globally (also registers the short `sloom` alias):
@@ -116,11 +123,12 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (8 total):
+Exposed MCP tools (9 total):
 - `search_sessions(query, agent?, project?, limit?)` — FTS5 + CJK full-text search across all indexed agents
 - `list_recent_sessions(agent?, project?, limit?)` — recent sessions with models, tokens, and costs
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `distill_project_memory(project, max_sessions?)` — generate deterministic `AGENTS.md` project memory
+- `compare_sessions(left_id, right_id)` — side-by-side comparison of tokens, cache hit, cost, efficiency & file overlap
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
 - `get_session_trace(session_id, max_turns?)` — redacted turn-by-turn tool & response trace
 - `diagnose_session(session_id)` — detect retry loops, file thrashing, error bursts & cache waste
