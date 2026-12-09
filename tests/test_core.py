@@ -24,7 +24,9 @@ from session_loom.exporter import export_markdown, export_standalone_html
 from session_loom.handoff import generate_handoff
 from session_loom.mcp_server import McpServer
 from session_loom.models import Session, TokenUsage, ToolCall, Turn
+from session_loom.pr_notes import generate_pr_notes
 from session_loom.redactor import redact_text
+from session_loom.setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from session_loom.store import SessionStore
 from session_loom.web import make_handler
 
@@ -128,6 +130,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "blame_file",
             "distill_project_memory",
             "compare_sessions",
+            "generate_pr_notes",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -294,6 +297,59 @@ def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:
     assert "ERROR_BURST" in codes
     assert "LOW_CACHE_HIT" in codes
     assert res["grade"] in ("C", "D")
+
+
+def test_pr_notes_synthesizes_multi_agent_why_and_redacts(tmp_path: Path) -> None:
+    with SessionStore(tmp_path / "pr.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        res = generate_pr_notes(
+            store,
+            files=["src/locks/redis_lock.py", "src/metrics.py"],
+            branch="fix/redis-lock-monotonic",
+            collapsible=True,
+        )
+        assert res["matched_sessions"] == 2
+        assert set(res["agents"].keys()) == {"claude", "codex"}
+        assert "src/locks/redis_lock.py" in res["files_covered"]
+        md = res["markdown"]
+        assert "<details>" in md
+        assert "Why These Files Changed" in md
+        assert "pytest tests/test_redis_lock.py" in md
+        assert "sk-ant-api03-DemoSecretKey" not in md
+
+
+def test_setup_mcp_dry_run_and_apply_preserves_existing_configs(tmp_path: Path) -> None:
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude").mkdir(parents=True)
+    (fake_home / ".codex").mkdir(parents=True)
+    claude_cfg = fake_home / ".claude.json"
+    claude_cfg.write_text(json.dumps({"theme": "dark", "mcpServers": {"other": {"command": "echo"}}}), encoding="utf-8")
+    codex_cfg = fake_home / ".codex" / "config.toml"
+    codex_cfg.write_text('model = "gpt-5-codex"\n', encoding="utf-8")
+
+    dry = setup_mcp_clients(home=fake_home, apply=False, command_override=("session-loom", ["mcp"]))
+    assert any(r["client"] == "claude" and r["status"] == "would_configure" for r in dry["results"])
+    assert any(r["client"] == "codex" and r["status"] == "would_configure" for r in dry["results"])
+    assert "DRY-RUN" in format_setup_mcp_text(dry)
+
+    applied = setup_mcp_clients(home=fake_home, apply=True, command_override=("session-loom", ["mcp"]))
+    assert all(r["status"] == "configured" for r in applied["results"])
+    saved_claude = json.loads(claude_cfg.read_text(encoding="utf-8"))
+    assert saved_claude["theme"] == "dark"
+    assert "other" in saved_claude["mcpServers"]
+    assert saved_claude["mcpServers"]["session-loom"]["command"] == "session-loom"
+    assert (fake_home / ".claude.json.session-loom.bak").exists()
+
+    saved_codex = codex_cfg.read_text(encoding="utf-8")
+    assert 'model = "gpt-5-codex"' in saved_codex
+    assert '[mcp_servers."session-loom"]' in saved_codex
+
+    # Second run is idempotent
+    again = setup_mcp_clients(home=fake_home, apply=True, command_override=("session-loom", ["mcp"]))
+    assert all(r["status"] == "already_configured" for r in again["results"])
 
 
 def test_card_svg_generates_valid_xml_in_dark_and_light_and_redacts(tmp_path: Path) -> None:

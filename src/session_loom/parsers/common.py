@@ -204,7 +204,18 @@ def classify_tool(name: str, args: dict[str, Any] | None = None) -> tuple[str, s
     args = args or {}
 
     file_path = ""
-    for k in ("file_path", "path", "Path", "TargetFile", "AbsolutePath", "filename", "file"):
+    for k in (
+        "file_path",
+        "filePath",
+        "path",
+        "Path",
+        "TargetFile",
+        "target_file",
+        "target_path",
+        "AbsolutePath",
+        "filename",
+        "file",
+    ):
         v = args.get(k)
         if isinstance(v, str) and v.strip():
             file_path = v.strip()

@@ -20,7 +20,9 @@ from .exporter import export_markdown, export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
 from .parsers import SUPPORTED_AGENTS
+from .pr_notes import detect_git_context, generate_pr_notes
 from .redactor import redact_str
+from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
 from .web import serve_ui
 
@@ -205,6 +207,39 @@ def build_parser() -> argparse.ArgumentParser:
         help="Check all 10 local coding agent paths, index DB health, vault count & 30-day retention status.",
     )
     sp_doc.add_argument("--json", action="store_true")
+
+    # pr-notes (alias: why)
+    sp_pr = sub.add_parser(
+        "pr-notes",
+        aliases=["why"],
+        help="Generate a ready-to-paste GitHub PR 'AI Engineering Context & Why' summary from local git diff + sessions.",
+    )
+    sp_pr.add_argument("--base", help="Git base ref to diff against (auto-detects origin/main or main).")
+    sp_pr.add_argument("--branch", help="Explicit git branch name to match.")
+    sp_pr.add_argument("--project", help="Optional project name filter.")
+    sp_pr.add_argument("-f", "--file", action="append", help="Explicit changed file(s) to match (repeatable).")
+    sp_pr.add_argument("--collapsible", action="store_true", help="Wrap output in a GitHub <details> block.")
+    sp_pr.add_argument("--max-sessions", type=int, default=12)
+    sp_pr.add_argument("-o", "--output", help="Write Markdown output to a file instead of stdout.")
+    sp_pr.add_argument("--json", action="store_true")
+
+    # setup-mcp
+    sp_smcp = sub.add_parser(
+        "setup-mcp",
+        help="Auto-configure `session-loom mcp` for Claude Code, Cursor, Codex, Gemini CLI & Antigravity (dry-run by default).",
+    )
+    sp_smcp.add_argument(
+        "--client",
+        action="append",
+        choices=["claude", "cursor", "codex", "gemini", "antigravity", "all"],
+        help="Target client(s) (repeatable; defaults to all detected clients).",
+    )
+    sp_smcp.add_argument(
+        "--apply",
+        action="store_true",
+        help="Actually write config changes (creates .session-loom.bak backups first).",
+    )
+    sp_smcp.add_argument("--json", action="store_true")
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
@@ -566,6 +601,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(rep, indent=2, ensure_ascii=False))
             else:
                 print(format_doctor_text(rep))
+            return 0
+
+        if args.command in ("pr-notes", "why"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            files = list(args.file) if args.file else []
+            branch = args.branch or ""
+            project = args.project or ""
+            if not files and not branch:
+                ctx = detect_git_context(base=args.base)
+                files = ctx["files"]
+                branch = ctx["branch"]
+                if not project and ctx["in_git_repo"] and not files:
+                    project = ctx["repo"]
+            res = generate_pr_notes(
+                store,
+                files=files,
+                branch=branch,
+                project=project,
+                max_sessions=args.max_sessions,
+                collapsible=args.collapsible,
+            )
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            elif args.output:
+                out = Path(args.output)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(res["markdown"], encoding="utf-8")
+                print(f"Wrote PR notes ({res['matched_sessions']} sessions) to {out}")
+            else:
+                print(res["markdown"])
+            return 0
+
+        if args.command == "setup-mcp":
+            rep = setup_mcp_clients(clients=args.client, apply=args.apply)
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_setup_mcp_text(rep))
             return 0
 
         if args.command == "mcp":

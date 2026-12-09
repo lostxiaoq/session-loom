@@ -12,6 +12,7 @@ from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
+from .pr_notes import generate_pr_notes
 from .redactor import redact_str
 from .store import SessionStore
 
@@ -135,6 +136,23 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "right_id": {"type": "string", "description": "Right session ID or prefix."},
             },
             "required": ["left_id", "right_id"],
+        },
+    },
+    {
+        "name": "generate_pr_notes",
+        "description": "Generate an auto-redacted GitHub PR 'AI Engineering Context & Why' Markdown section from local multi-agent sessions matching given files, branch, or project.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of changed file paths in the PR.",
+                },
+                "branch": {"type": "string", "description": "Optional git branch name."},
+                "project": {"type": "string", "description": "Optional project name filter."},
+                "collapsible": {"type": "boolean", "default": False},
+            },
         },
     },
 ]
@@ -342,6 +360,18 @@ class McpServer:
             if right is None:
                 raise ValueError(f"Right session not found: {rid}")
             return json.dumps(compare_sessions(left, right), indent=2, ensure_ascii=False)
+
+        if name == "generate_pr_notes":
+            raw_files = args.get("files")
+            files_list = [str(f) for f in raw_files] if isinstance(raw_files, list) else None
+            res = generate_pr_notes(
+                self.store,
+                files=files_list,
+                branch=args.get("branch") or None,
+                project=args.get("project") or None,
+                collapsible=bool(args.get("collapsible", False)),
+            )
+            return res["markdown"]
 
         raise ValueError(f"Unknown tool: {name}")
 

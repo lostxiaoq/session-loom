@@ -85,6 +85,13 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom doctor
 
 # 12. Generate a shareable 1200x630 'AI Coding Footprint' SVG card (dark or light theme)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom card -o ai-coding-card.svg
+
+# 13. Generate a ready-to-paste GitHub PR 'AI Context & Why' summary from your current git diff
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom pr-notes --collapsible
+
+# 14. Auto-configure session-loom MCP for Claude Code, Cursor, Codex, Gemini CLI & Antigravity
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom setup-mcp        # safe dry-run
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom setup-mcp --apply
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -137,10 +144,11 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (9 total):
+Exposed MCP tools (10 total):
 - `search_sessions(query, agent?, project?, limit?)` — FTS5 + CJK full-text search across all indexed agents
 - `list_recent_sessions(agent?, project?, limit?)` — recent sessions with models, tokens, and costs
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
+- `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block
 - `distill_project_memory(project, max_sessions?)` — generate deterministic `AGENTS.md` project memory
 - `compare_sessions(left_id, right_id)` — side-by-side comparison of tokens, cache hit, cost, efficiency & file overlap
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
