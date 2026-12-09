@@ -1,0 +1,277 @@
+"""Zero-dependency stdio MCP server exposing cross-agent session memory to any coding agent."""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import Any, TextIO
+
+from . import __version__
+from .analytics import compute_analytics
+from .handoff import generate_handoff
+from .redactor import redact_str
+from .store import SessionStore
+
+MCP_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "search_sessions",
+        "description": (
+            "Full-text search across past local coding sessions from Claude Code, Codex, "
+            "Gemini CLI, Antigravity, Pi, Hermes, and OpenCode. Use when recalling previous "
+            "debugging decisions, fixes, commands, or architectural discussions."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search keywords (English or CJK)."},
+                "agent": {
+                    "type": "string",
+                    "description": "Optional agent filter: claude, codex, antigravity, gemini, pi, hermes, opencode.",
+                },
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "list_recent_sessions",
+        "description": "List recent local AI coding sessions across all agents with metadata, models, and token totals.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 100},
+            },
+        },
+    },
+    {
+        "name": "get_session_handoff",
+        "description": (
+            "Generate a redacted, token-budgeted cross-agent handoff brief (goal, files edited, "
+            "commands, errors, latest conclusions) from any indexed session so the current agent "
+            "can continue work seamlessly."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {
+                    "type": "string",
+                    "description": "Full session ID or unique prefix (e.g. 'claude:3ab7' or 'codex:019d').",
+                },
+                "token_budget": {"type": "integer", "default": 1800, "minimum": 300, "maximum": 8000},
+            },
+            "required": ["session_id"],
+        },
+    },
+    {
+        "name": "get_session_trace",
+        "description": "Inspect redacted turns and tool calls of a specific indexed session.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string", "description": "Session ID or prefix."},
+                "max_turns": {"type": "integer", "default": 25, "minimum": 1, "maximum": 200},
+            },
+            "required": ["session_id"],
+        },
+    },
+    {
+        "name": "get_usage_analytics",
+        "description": "Return cross-agent token usage, cache hit ratio, estimated API-equivalent cost, and project hotspots.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+            },
+        },
+    },
+]
+
+
+class McpServer:
+    """Minimal, spec-compliant JSON-RPC 2.0 stdio MCP server."""
+
+    def __init__(self, store: SessionStore, *, auto_sync: bool = True) -> None:
+        self.store = store
+        self.auto_sync = auto_sync
+        self._synced = False
+
+    def _ensure_synced(self) -> None:
+        if self.auto_sync and not self._synced:
+            self.store.sync()
+            self._synced = True
+
+    def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
+        method = req.get("method")
+        req_id = req.get("id")
+        params = req.get("params") if isinstance(req.get("params"), dict) else {}
+
+        # Notifications carry no id and expect no response.
+        if req_id is None and method in ("notifications/initialized", "notifications/cancelled"):
+            return None
+
+        if method == "initialize":
+            protocol = str(params.get("protocolVersion") or "2024-11-05")
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": protocol,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "session-loom", "version": __version__},
+                },
+            }
+
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
+
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
+
+        if method == "tools/call":
+            name = str(params.get("name") or "")
+            args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+            try:
+                text = self._dispatch_tool(name, args)
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": text}],
+                        "isError": False,
+                    },
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Error: {exc}"}],
+                        "isError": True,
+                    },
+                }
+
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+
+    def _dispatch_tool(self, name: str, args: dict[str, Any]) -> str:
+        self._ensure_synced()
+
+        if name == "search_sessions":
+            query = str(args.get("query") or "").strip()
+            if not query:
+                raise ValueError("query is required")
+            hits = self.store.search(
+                query,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                limit=int(args.get("limit") or 10),
+            )
+            payload = [
+                {**h.to_dict(), "snippet": redact_str(h.snippet), "title": redact_str(h.title)}
+                for h in hits
+            ]
+            return json.dumps({"query": query, "hits": payload}, indent=2, ensure_ascii=False)
+
+        if name == "list_recent_sessions":
+            sessions = self.store.list_sessions(
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                limit=int(args.get("limit") or 15),
+            )
+            for s in sessions:
+                s["title"] = redact_str(s["title"])
+                s["cwd"] = redact_str(s["cwd"])
+                s["source_path"] = redact_str(s["source_path"])
+            return json.dumps({"sessions": sessions}, indent=2, ensure_ascii=False)
+
+        if name == "get_session_handoff":
+            sid = str(args.get("session_id") or "").strip()
+            if not sid:
+                raise ValueError("session_id is required")
+            session = self.store.get_session(sid)
+            if session is None:
+                raise ValueError(f"Session not found: {sid}")
+            return generate_handoff(
+                session,
+                token_budget=int(args.get("token_budget") or 1800),
+                fmt="markdown",
+                redact=True,
+            )
+
+        if name == "get_session_trace":
+            sid = str(args.get("session_id") or "").strip()
+            if not sid:
+                raise ValueError("session_id is required")
+            session = self.store.get_session(sid)
+            if session is None:
+                raise ValueError(f"Session not found: {sid}")
+            max_turns = int(args.get("max_turns") or 25)
+            out_turns = []
+            for t in session.turns[:max_turns]:
+                out_turns.append(
+                    {
+                        "index": t.index,
+                        "role": t.role,
+                        "timestamp": t.timestamp,
+                        "text": redact_str(t.text)[:1200],
+                        "tool_calls": [
+                            {
+                                "name": tc.name,
+                                "kind": tc.kind,
+                                "arguments": redact_str(tc.arguments_preview),
+                                "is_error": tc.is_error,
+                            }
+                            for tc in t.tool_calls
+                        ],
+                    }
+                )
+            return json.dumps(
+                {
+                    "session": {
+                        "id": session.id,
+                        "agent": session.agent,
+                        "title": redact_str(session.title),
+                        "project": session.project,
+                        "turn_count": session.turn_count,
+                    },
+                    "turns": out_turns,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+
+        if name == "get_usage_analytics":
+            data = compute_analytics(self.store, agent=args.get("agent") or None)
+            return json.dumps(data, indent=2, ensure_ascii=False)
+
+        raise ValueError(f"Unknown tool: {name}")
+
+    def serve_stdio(
+        self,
+        stdin: TextIO | None = None,
+        stdout: TextIO | None = None,
+    ) -> None:
+        """Read newline-delimited JSON-RPC messages from stdin and write responses to stdout."""
+        in_stream = stdin or sys.stdin
+        out_stream = stdout or sys.stdout
+
+        for line in in_stream:
+            stripped = line.strip()
+            if not stripped or stripped.lower().startswith("content-length:"):
+                continue
+            try:
+                req = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(req, dict):
+                continue
+            resp = self.handle_request(req)
+            if resp is not None:
+                out_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                out_stream.flush()

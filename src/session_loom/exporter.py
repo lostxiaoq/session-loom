@@ -1,0 +1,196 @@
+"""Standalone single-file redacted HTML session replay exporter."""
+
+from __future__ import annotations
+
+import html
+import json
+from typing import Any
+
+from .handoff import generate_handoff
+from .models import Session
+from .redactor import redact_text
+
+
+def redact_session_payload(session: Session, *, redact: bool = True) -> tuple[dict[str, Any], int]:
+    """Return a JSON-serializable session dict plus total secret redaction count."""
+    total_redactions = 0
+
+    def _c(s: str) -> str:
+        nonlocal total_redactions
+        if not redact:
+            return s
+        res = redact_text(s, anonymize_home=True)
+        total_redactions += res.redactions
+        return res.text
+
+    raw = session.to_dict()
+    raw["title"] = _c(raw["title"])
+    raw["cwd"] = _c(raw["cwd"])
+    raw["source_path"] = _c(raw["source_path"])
+    raw["files_edited"] = [_c(p) for p in raw["files_edited"]]
+    raw["files_read"] = [_c(p) for p in raw["files_read"]]
+    raw["commands_run"] = [_c(c) for c in raw["commands_run"]]
+    for turn in raw["turns"]:
+        turn["text"] = _c(turn["text"])
+        turn["thinking"] = _c(turn["thinking"])
+        for tc in turn["tool_calls"]:
+            tc["arguments_preview"] = _c(tc["arguments_preview"])
+            tc["output_preview"] = _c(tc["output_preview"])
+            tc["file_path"] = _c(tc["file_path"])
+            tc["command"] = _c(tc["command"])
+    return raw, total_redactions
+
+
+def export_standalone_html(session: Session, *, redact: bool = True) -> str:
+    """Render a completely self-contained, redacted, interactive HTML session replay."""
+    payload, redaction_count = redact_session_payload(session, redact=redact)
+    handoff_md = generate_handoff(session, redact=redact)
+    safe_title = html.escape(payload["title"] or session.id)
+    # Escape </script> so embedded JSON can never break out of the script tag.
+    embedded_json = json.dumps(
+        {
+            "session": payload,
+            "handoff": handoff_md,
+            "redactions": redaction_count,
+        },
+        ensure_ascii=False,
+    ).replace("</", "<\\/")
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{safe_title} — session-loom replay</title>
+<style>
+:root {{
+  --bg: #0f1115; --panel: #161922; --panel-2: #1c202c; --border: #272c3a;
+  --text: #e6e8ee; --muted: #939bb0; --accent: #3b82f6; --ok: #10b981;
+  --err: #ef4444; --warn: #f59e0b; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }}
+.wrap {{ max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }}
+header {{ border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 20px; }}
+.eyebrow {{ display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }}
+.pill {{ display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-weight: 600; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; background: #1e293b; color: #93c5fd; border: 1px solid #334155; }}
+.pill.redact {{ background: #102a22; color: #6ee7b7; border-color: #14532d; }}
+h1 {{ margin: 10px 0 6px; font-size: 22px; line-height: 1.3; }}
+.meta {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0; }}
+.stat {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }}
+.stat .k {{ font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
+.stat .v {{ font-size: 18px; font-weight: 650; margin-top: 2px; font-family: var(--mono); }}
+.toolbar {{ display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 20px; }}
+.btn {{ background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 12px; font-weight: 600; }}
+.btn:hover {{ border-color: var(--accent); }}
+.btn.primary {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
+input.filter {{ flex: 1; min-width: 200px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 13px; }}
+.turn {{ background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }}
+.turn.user {{ border-left: 3px solid var(--accent); }}
+.turn.assistant {{ border-left: 3px solid var(--ok); }}
+.turn-head {{ display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 8px; }}
+.role {{ font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text); }}
+pre.body {{ margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }}
+details.thinking {{ margin-top: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }}
+details.thinking summary {{ cursor: pointer; font-size: 12px; color: var(--muted); font-weight: 600; }}
+.tools {{ display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }}
+.tc {{ background: #12151d; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; }}
+.tc.err {{ border-color: #7f1d1d; background: #1e1316; }}
+.tc-head {{ display: flex; gap: 8px; align-items: center; }}
+.tc-name {{ font-weight: 700; color: #93c5fd; }}
+.tc-arg {{ color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }}
+.tc-out {{ margin-top: 6px; color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }}
+.handoff-box {{ display: none; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 14px; margin-bottom: 18px; }}
+.handoff-box.open {{ display: block; }}
+.handoff-box pre {{ margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; max-height: 360px; overflow: auto; }}
+footer {{ margin-top: 32px; color: var(--muted); font-size: 12px; text-align: center; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">
+      <span class="pill" id="agent-pill"></span>
+      <span class="pill redact" id="redact-pill"></span>
+      <span id="meta-line"></span>
+    </div>
+    <h1 id="title"></h1>
+    <div class="meta" id="stats"></div>
+    <div class="toolbar">
+      <input class="filter" id="q" placeholder="Filter turns, tool calls, files, or errors…" />
+      <button class="btn primary" id="copy-handoff">Copy Cross-Agent Handoff</button>
+      <button class="btn" id="toggle-handoff">Preview Handoff</button>
+    </div>
+    <div class="handoff-box" id="handoff-box"><pre id="handoff-pre"></pre></div>
+  </header>
+  <main id="turns"></main>
+  <footer>Generated locally by <strong>session-loom</strong> — zero cloud upload, automatic secret redaction.</footer>
+</div>
+<script id="loom-data" type="application/json">{embedded_json}</script>
+<script>
+const data = JSON.parse(document.getElementById('loom-data').textContent);
+const s = data.session;
+document.getElementById('agent-pill').textContent = s.agent;
+document.getElementById('redact-pill').textContent = data.redactions > 0 ? data.redactions + ' secrets redacted' : 'secret-checked';
+document.getElementById('meta-line').textContent = [s.project, s.model, s.updated_at].filter(Boolean).join(' · ');
+document.getElementById('title').textContent = s.title || s.id;
+document.getElementById('handoff-pre').textContent = data.handoff;
+
+const fmtNum = n => n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n||0);
+const stats = [
+  ['Turns', s.turn_count],
+  ['Tool Calls', s.tool_call_count],
+  ['Total Tokens', fmtNum(s.usage.total_tokens)],
+  ['Cache Hit', Math.round((s.usage.cache_hit_ratio||0)*100)+'%'],
+  ['Est. API Cost', '$'+(s.estimated_cost_usd||0).toFixed(3)],
+];
+document.getElementById('stats').innerHTML = stats.map(([k,v]) =>
+  `<div class="stat"><div class="k">${{k}}</div><div class="v">${{v}}</div></div>`
+).join('');
+
+const esc = x => String(x||'').replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
+function renderTurns(q) {{
+  const low = (q||'').trim().toLowerCase();
+  const root = document.getElementById('turns');
+  const htmlParts = [];
+  for (const t of s.turns) {{
+    const blob = [t.text, t.thinking, ...(t.tool_calls||[]).map(c => c.name+' '+c.arguments_preview+' '+c.output_preview)].join(' ').toLowerCase();
+    if (low && !blob.includes(low)) continue;
+    const toolsHtml = (t.tool_calls||[]).map(tc => `
+      <div class="tc ${{tc.is_error ? 'err' : ''}}">
+        <div class="tc-head">
+          <span class="tc-name">${{esc(tc.name)}}</span>
+          <span class="tc-arg">${{esc(tc.arguments_preview)}}</span>
+          ${{tc.is_error ? '<span style="color:#f87171;font-weight:700">ERR</span>' : ''}}
+        </div>
+        ${{tc.output_preview ? `<div class="tc-out">${{esc(tc.output_preview)}}</div>` : ''}}
+      </div>`).join('');
+    const thinkHtml = t.thinking ? `<details class="thinking"><summary>Reasoning / Thinking</summary><pre class="body" style="margin-top:6px;color:#939bb0">${{esc(t.thinking)}}</pre></details>` : '';
+    const tok = t.usage && t.usage.total_tokens ? `${{fmtNum(t.usage.total_tokens)}} tok` : '';
+    htmlParts.push(`
+      <article class="turn ${{esc(t.role)}}">
+        <div class="turn-head">
+          <span class="role">#${{t.index+1}} · ${{esc(t.role)}}</span>
+          <span>${{[t.model, tok, t.timestamp].filter(Boolean).map(esc).join(' · ')}}</span>
+        </div>
+        ${{t.text ? `<pre class="body">${{esc(t.text)}}</pre>` : ''}}
+        ${{thinkHtml}}
+        ${{toolsHtml ? `<div class="tools">${{toolsHtml}}</div>` : ''}}
+      </article>`);
+  }}
+  root.innerHTML = htmlParts.join('') || '<p style="color:#939bb0">No matching turns.</p>';
+}}
+renderTurns('');
+document.getElementById('q').addEventListener('input', e => renderTurns(e.target.value));
+document.getElementById('toggle-handoff').addEventListener('click', () => {{
+  document.getElementById('handoff-box').classList.toggle('open');
+}});
+document.getElementById('copy-handoff').addEventListener('click', async e => {{
+  await navigator.clipboard.writeText(data.handoff);
+  e.target.textContent = 'Copied Handoff ✓';
+  setTimeout(() => e.target.textContent = 'Copy Cross-Agent Handoff', 1800);
+}});
+</script>
+</body>
+</html>
+"""

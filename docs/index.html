@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>session-loom — Cross-Agent Coding Session Hub</title>
+<style>
+:root {
+  --bg: #0c0e12;
+  --surface: #13161d;
+  --surface-2: #191d27;
+  --surface-hover: #202634;
+  --border: #252b38;
+  --border-strong: #343d50;
+  --text: #eceef4;
+  --text-2: #b4bccd;
+  --muted: #7a8399;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --ok: #10b981;
+  --err: #ef4444;
+  --warn: #f59e0b;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+html[data-theme="light"] {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #f1efe9;
+  --surface-hover: #eae6dd;
+  --border: #e3dfd5;
+  --border-strong: #cfc9bc;
+  --text: #181a1f;
+  --text-2: #414756;
+  --muted: #6f7687;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+.app { display: grid; grid-template-rows: 54px 1fr; height: 100vh; overflow: hidden; }
+
+/* Topbar */
+.topbar {
+  display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  z-index: 10;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 14.5px; letter-spacing: -0.02em; white-space: nowrap; cursor: pointer; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
+  background: var(--text); color: var(--bg); font-family: var(--mono); font-size: 12px; font-weight: 800;
+}
+.demo-badge {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  border: 1px solid rgba(59,130,246,0.3);
+}
+.search-wrap { position: relative; flex: 1; max-width: 520px; }
+.search-wrap input {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 52px 6px 12px; font-size: 13px; outline: none;
+  transition: border-color .15s;
+}
+.search-wrap input:focus { border-color: var(--accent); }
+.kbd-hint {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  font-family: var(--mono); font-size: 11px; color: var(--muted);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; pointer-events: none;
+}
+.top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; transition: border-color .12s, background .12s;
+}
+.btn:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* Workspace Grid */
+.workspace { display: grid; grid-template-columns: 356px 1fr; min-height: 0; }
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.agent-chips {
+  display: flex; gap: 5px; flex-wrap: wrap; padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.chip {
+  font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; }
+.chip.active { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.list-meta {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 12px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border);
+}
+.session-list { flex: 1; overflow-y: auto; padding: 6px; }
+.s-item {
+  padding: 10px 10px; border-radius: 9px; cursor: pointer; margin-bottom: 3px;
+  border: 1px solid transparent; transition: background .1s, border-color .1s;
+}
+.s-item:hover { background: var(--surface-2); }
+.s-item.active { background: var(--surface-2); border-color: var(--accent); }
+.s-row1 { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.agent-tag {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  padding: 1px 6px; border-radius: 4px; color: #fff;
+}
+.s-proj { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.s-time { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.s-title { font-size: 13px; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+.s-stats { display: flex; gap: 10px; margin-top: 5px; font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.s-err { color: var(--err); font-weight: 700; }
+.hit-snippet {
+  margin-top: 5px; font-size: 11.5px; color: var(--text-2); line-height: 1.4;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px;
+}
+.hit-snippet mark { background: rgba(245, 158, 11, 0.28); color: var(--text); padding: 0 2px; border-radius: 3px; }
+
+/* Main Pane */
+.main { overflow-y: auto; padding: 20px 26px 56px; min-height: 0; }
+.detail-head { border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }
+.detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.detail-title { margin: 6px 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; }
+.detail-sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px; margin: 14px 0;
+}
+.kpi {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
+}
+.kpi .k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.kpi .v { font-size: 17px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+/* Waterfall Sparkline */
+.chart-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 14px; margin-bottom: 14px;
+}
+.chart-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.chart-svg { width: 100%; height: 68px; display: block; }
+
+/* Filter bar inside detail */
+.detail-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.tab-btn {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.tab-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.files-strip {
+  display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
+}
+.file-pill {
+  font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 5px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
+}
+.file-pill.edited { border-color: rgba(16,185,129,0.45); color: var(--ok); }
+
+/* Turns */
+.turn {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 13px 15px; margin-bottom: 10px;
+}
+.turn.user { border-left: 3px solid var(--accent); }
+.turn.assistant { border-left: 3px solid var(--ok); }
+.turn.highlighted { box-shadow: 0 0 0 2px var(--warn); }
+.turn-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; font-family: var(--mono); }
+.turn-role { font-weight: 700; text-transform: uppercase; color: var(--text); letter-spacing: .04em; }
+.turn-body { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; color: var(--text); }
+details.think {
+  margin-top: 9px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 7px; padding: 6px 10px;
+}
+details.think summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--text-2); font-family: var(--mono); }
+.tc-list { display: flex; flex-direction: column; gap: 6px; margin-top: 9px; }
+.tc {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+  padding: 7px 10px; font-family: var(--mono); font-size: 12px;
+}
+.tc.err { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.06); }
+.tc-top { display: flex; align-items: center; gap: 8px; }
+.tc-kind {
+  font-size: 9.5px; font-weight: 700; text-transform: uppercase; padding: 1px 5px;
+  border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+}
+.tc-name { font-weight: 700; color: var(--accent); }
+.tc-arg { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.tc-out {
+  margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border);
+  color: var(--text-2); white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow: auto;
+}
+
+/* Analytics Dashboard */
+.analytics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.bar-row { display: grid; grid-template-columns: 112px 1fr 78px; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.bar-track { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; }
+.bar-val { font-family: var(--mono); text-align: right; color: var(--text-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+/* Modal */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.62); display: none;
+  place-items: center; z-index: 50; padding: 20px;
+}
+.modal-backdrop.open { display: grid; }
+.modal {
+  width: min(820px, 100%); max-height: 86vh; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.modal-controls { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }
+.modal-body { padding: 14px 16px; overflow: auto; flex: 1; }
+.modal-body pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; }
+
+.empty { text-align: center; padding: 64px 20px; color: var(--muted); }
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: 1fr; }
+  .sidebar { max-height: 42vh; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand" id="brand-home">
+      <div class="brand-mark">SL</div>
+      <span>session-loom</span>
+      <span class="demo-badge" id="mode-badge" style="display:none">Live Demo</span>
+    </div>
+    <div class="search-wrap">
+      <input id="global-search" type="search" placeholder="Search across all agents, files, errors, or CJK keywords…" autocomplete="off" />
+      <span class="kbd-hint">/</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btn-stats">Analytics</button>
+      <button class="btn" id="btn-sync">Sync</button>
+      <button class="btn" id="btn-theme" title="Toggle theme (t)">Theme</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="agent-chips" id="agent-chips"></div>
+      <div class="list-meta">
+        <span id="list-count">Loading…</span>
+        <span style="font-family:var(--mono)">j/k · h · e</span>
+      </div>
+      <div class="session-list" id="session-list"></div>
+    </aside>
+    <main class="main" id="main-pane">
+      <div class="empty">Select a session to inspect its timeline, token waterfall, tool trace, or generate a cross-agent handoff.</div>
+    </main>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="handoff-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>Cross-Agent Handoff Brief (Auto-Redacted)</strong>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" id="btn-copy-handoff">Copy to Clipboard</button>
+        <button class="btn" id="btn-close-modal">Close</button>
+      </div>
+    </div>
+    <div class="modal-controls">
+      <label style="font-size:12px;color:var(--muted)">Format:
+        <select id="ho-fmt" class="btn" style="padding:3px 8px">
+          <option value="markdown">Markdown</option>
+          <option value="xml">XML</option>
+          <option value="json">JSON</option>
+        </select>
+      </label>
+      <label style="font-size:12px;color:var(--muted)">Budget:
+        <input id="ho-budget" type="range" min="600" max="4000" step="200" value="1800" />
+        <span id="ho-budget-val" style="font-family:var(--mono)">1800 tok</span>
+      </label>
+    </div>
+    <div class="modal-body"><pre id="handoff-text"></pre></div>
+  </div>
+</div>
+
+<script id="loom-demo-bundle" type="application/json">{"sessions": [{"id": "antigravity:f86aa63c-5661", "agent": "antigravity", "title": "Fix Bun waitFor real-timer shim parity under frozen Date.now() & performance.now()", "project": "botmux", "cwd": "~/workspace/botmux", "git_branch": "fix/bun-shim-waitfor", "model": "gemini-3-pro", "started_at": "2026-12-09T09:15:00Z", "updated_at": "2026-12-09T09:18:45Z", "turn_count": 2, "tool_call_count": 3, "error_count": 0, "usage": {"input_tokens": 6900, "output_tokens": 1420, "cache_read_tokens": 48000, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 56320, "cache_hit_ratio": 0.8743}, "estimated_cost_usd": 0.0377, "files_edited": ["test/bun-test-shim.ts", "test/bun-shim-parity.test.ts"], "files_read": [], "source_path": "~/.gemini/antigravity/brain/f86aa63c/.system_generated/logs/transcript.jsonl", "commands_run": ["npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-09T09:15:00Z", "text": "CI bun-test shard timed out at 180s when a suite spies on Date.now() or performance.now(). Align bun-test-shim.ts waitFor with Vitest's getSafeTimers() state machine.", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-09T09:18:45Z", "text": "Rewrote the real-timer branch using preload-captured safeSetTimeout/safeSetInterval and Vitest's promiseStatus state machine, with a shared WaitForState for bidirectional fake<->real callback transitions. Both Vitest and Bun pass 43/43 (15/15 stress).", "thinking": "Bun's jest.useFakeTimers() intercepts even preload-bound setTimeout at the native queue, so fake and real phases must hand off cleanly via a single shared state object.", "model": "gemini-3-pro", "usage": {"input_tokens": 6900, "output_tokens": 1420, "cache_read_tokens": 48000, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 56320, "cache_hit_ratio": 0.8743}, "tool_calls": [{"name": "edit_file", "call_id": "", "arguments_preview": "test/bun-test-shim.ts", "output_preview": "Implemented WaitForState + safeTimers state machine", "is_error": false, "file_path": "test/bun-test-shim.ts", "command": "", "kind": "write"}, {"name": "edit_file", "call_id": "", "arguments_preview": "test/bun-shim-parity.test.ts", "output_preview": "Added 5 parity regression tests", "is_error": false, "file_path": "test/bun-shim-parity.test.ts", "command": "", "kind": "write"}, {"name": "run_command", "call_id": "", "arguments_preview": "npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts", "output_preview": "Vitest: 43 passed | Bun: 43 pass (15/15 stress PASS)", "is_error": false, "file_path": "", "command": "npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts", "kind": "shell"}]}]}, {"id": "opencode:ses_771b2e", "agent": "opencode", "title": "Cap Retry-After HTTP headers to 60s to prevent 32-bit timer overflow", "project": "ovis", "cwd": "~/workspace/ovis", "git_branch": "fix/retry-after-cap", "model": "claude-sonnet-4-5", "started_at": "2026-12-09T06:12:00Z", "updated_at": "2026-12-09T06:15:30Z", "turn_count": 2, "tool_call_count": 2, "error_count": 0, "usage": {"input_tokens": 2600, "output_tokens": 480, "cache_read_tokens": 10200, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 13280, "cache_hit_ratio": 0.7969}, "estimated_cost_usd": 0.0181, "files_edited": ["src/client/account-move.ts"], "files_read": [], "source_path": "~/.local/share/opencode/storage/session/ses_771b2e.json", "commands_run": ["bun test test/account-move.test.ts --rerun-each 10"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-09T06:12:00Z", "text": "A misbehaving upstream sent Retry-After: 999999999, overflowing Node/Bun 32-bit setTimeout to 1ms hot-loop. Clamp both delta-seconds and HTTP-date values to 60s.", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-09T06:15:30Z", "text": "Exported `SERVICE_RETRY_MAX_MS = 60_000` and `retryAfterDelayMs()` clamping both integer seconds and HTTP-date headers. Verified 147/147 tests + `--rerun-each 10`.", "thinking": "", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 2600, "output_tokens": 480, "cache_read_tokens": 10200, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 13280, "cache_hit_ratio": 0.7969}, "tool_calls": [{"name": "edit_file", "call_id": "", "arguments_preview": "src/client/account-move.ts", "output_preview": "Clamped Retry-After delay to SERVICE_RETRY_MAX_MS", "is_error": false, "file_path": "src/client/account-move.ts", "command": "", "kind": "write"}, {"name": "bash", "call_id": "", "arguments_preview": "bun test test/account-move.test.ts --rerun-each 10", "output_preview": "20 pass, 0 fail", "is_error": false, "file_path": "", "command": "bun test test/account-move.test.ts --rerun-each 10", "kind": "shell"}]}]}, {"id": "codex:019df41b-7c02-71a0", "agent": "codex", "title": "Handoff from Claude: add Prometheus metric for fencing-token rejections", "project": "payment-api", "cwd": "~/workspace/payment-api", "git_branch": "fix/redis-lock-monotonic", "model": "gpt-5-codex", "started_at": "2026-12-08T15:02:00Z", "updated_at": "2026-12-08T15:03:11Z", "turn_count": 2, "tool_call_count": 3, "error_count": 0, "usage": {"input_tokens": 3800, "output_tokens": 740, "cache_read_tokens": 14200, "cache_write_tokens": 0, "reasoning_tokens": 420, "total_tokens": 18740, "cache_hit_ratio": 0.7889}, "estimated_cost_usd": 0.0139, "files_edited": ["src/metrics.py", "src/locks/redis_lock.py"], "files_read": [], "source_path": "~/.codex/sessions/2026/12/08/rollout-019df41b.jsonl", "commands_run": ["pytest tests/test_redis_lock.py tests/test_metrics.py"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-08T15:02:00Z", "text": "Continuing from Claude's handoff brief on `src/locks/redis_lock.py`. Add a counter `redis_lock_fencing_rejected_total` and verify metrics endpoint output.", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-08T15:03:11Z", "text": "Wired `redis_lock_fencing_rejected_total` in `src/metrics.py` and incremented it inside `RedisLock.renew()` when the Lua script returns `0`.", "thinking": "Keep cardinality low: label only by lock_namespace, never by order_id.", "model": "gpt-5-codex", "usage": {"input_tokens": 3800, "output_tokens": 740, "cache_read_tokens": 14200, "cache_write_tokens": 0, "reasoning_tokens": 420, "total_tokens": 18740, "cache_hit_ratio": 0.7889}, "tool_calls": [{"name": "apply_patch", "call_id": "", "arguments_preview": "src/metrics.py", "output_preview": "Added Counter redis_lock_fencing_rejected_total", "is_error": false, "file_path": "src/metrics.py", "command": "", "kind": "write"}, {"name": "apply_patch", "call_id": "", "arguments_preview": "src/locks/redis_lock.py", "output_preview": "Increment counter on fencing rejection", "is_error": false, "file_path": "src/locks/redis_lock.py", "command": "", "kind": "write"}, {"name": "exec_command", "call_id": "", "arguments_preview": "pytest tests/test_redis_lock.py tests/test_metrics.py", "output_preview": "59 passed in 0.88s", "is_error": false, "file_path": "", "command": "pytest tests/test_redis_lock.py tests/test_metrics.py", "kind": "shell"}]}]}, {"id": "claude:a91f4c20-8e31-41b2", "agent": "claude", "title": "Fix distributed Redis lock renewal race under clock skew", "project": "payment-api", "cwd": "~/workspace/payment-api", "git_branch": "fix/redis-lock-monotonic", "model": "claude-sonnet-4-5", "started_at": "2026-12-08T14:10:00Z", "updated_at": "2026-12-08T14:12:40Z", "turn_count": 3, "tool_call_count": 5, "error_count": 1, "usage": {"input_tokens": 9300, "output_tokens": 1510, "cache_read_tokens": 40500, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 51310, "cache_hit_ratio": 0.8133}, "estimated_cost_usd": 0.0627, "files_edited": ["src/locks/redis_lock.py", "tests/test_redis_lock.py"], "files_read": ["src/locks/redis_lock.py"], "source_path": "~/.claude/projects/-Users-dev-payment-api/a91f4c20.jsonl", "commands_run": ["pytest tests/test_redis_lock.py -q"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-08T14:10:00Z", "text": "Our checkout worker occasionally double-charges when NTP jumps backward. Suspect src/locks/redis_lock.py uses time.time() instead of time.monotonic(). Investigate and write a TDD regression test.", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-08T14:10:18Z", "text": "Inspecting `src/locks/redis_lock.py` and existing lock tests to confirm how lease expiry is tracked.", "thinking": "Check whether renew_lease compares wall-clock epoch timestamps against TTL. If NTP steps backward by 5s, the lease appears valid even after Redis expired the key.", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 4200, "output_tokens": 620, "cache_read_tokens": 18400, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 23220, "cache_hit_ratio": 0.8142}, "tool_calls": [{"name": "Read", "call_id": "", "arguments_preview": "src/locks/redis_lock.py", "output_preview": "line 48: self._expires_at = time.time() + ttl_seconds", "is_error": false, "file_path": "src/locks/redis_lock.py", "command": "", "kind": "read"}, {"name": "Bash", "call_id": "", "arguments_preview": "pytest tests/test_redis_lock.py -q", "output_preview": "FAILED tests/test_redis_lock.py::test_clock_skew_expiry - AssertionError: lease still reported valid", "is_error": true, "file_path": "", "command": "pytest tests/test_redis_lock.py -q", "kind": "shell"}]}, {"index": 2, "role": "assistant", "timestamp": "2026-12-08T14:12:40Z", "text": "Replaced `time.time()` with `time.monotonic()` for lease deadlines and added a Lua fencing-token guard so expired renewals fail closed. All 42 tests pass (note: test fixture token [REDACTED:ANTHROPIC_KEY] was auto-redacted on export).", "thinking": "", "model": "claude-sonnet-4-5", "usage": {"input_tokens": 5100, "output_tokens": 890, "cache_read_tokens": 22100, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 28090, "cache_hit_ratio": 0.8125}, "tool_calls": [{"name": "Edit", "call_id": "", "arguments_preview": "src/locks/redis_lock.py", "output_preview": "Updated lease deadline to time.monotonic() + ttl_seconds", "is_error": false, "file_path": "src/locks/redis_lock.py", "command": "", "kind": "write"}, {"name": "Edit", "call_id": "", "arguments_preview": "tests/test_redis_lock.py", "output_preview": "Added test_clock_skew_expiry regression", "is_error": false, "file_path": "tests/test_redis_lock.py", "command": "", "kind": "write"}, {"name": "Bash", "call_id": "", "arguments_preview": "pytest tests/test_redis_lock.py -q", "output_preview": "42 passed in 0.64s", "is_error": false, "file_path": "", "command": "pytest tests/test_redis_lock.py -q", "kind": "shell"}]}]}, {"id": "pi:9c2e8a11-40fb", "agent": "pi", "title": "Audit OpenAPI chained $ref resolution for FastMCP route extraction", "project": "fastmcp", "cwd": "~/workspace/fastmcp", "git_branch": "fix/chained-refs", "model": "deepseek-r1", "started_at": "2026-12-08T18:40:00Z", "updated_at": "2026-12-08T18:44:22Z", "turn_count": 2, "tool_call_count": 2, "error_count": 0, "usage": {"input_tokens": 2900, "output_tokens": 540, "cache_read_tokens": 9400, "cache_write_tokens": 0, "reasoning_tokens": 620, "total_tokens": 12840, "cache_hit_ratio": 0.7642}, "estimated_cost_usd": 0.0041, "files_edited": ["src/openapi/routes.ts"], "files_read": [], "source_path": "~/.pi/agent/sessions/9c2e8a11.jsonl", "commands_run": ["pnpm vitest run src/openapi/"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-08T18:40:00Z", "text": "OpenAPI specs with chained $ref -> $ref inside requestBody and parameters silently drop fields in extractRoutes. Trace and fix with cycle protection.", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-08T18:44:22Z", "text": "Added `resolveRefDeep()` with a visited-pointer set in `src/openapi/routes.ts`. Verified 603/603 OpenAPI tests pass with zero lint warnings.", "thinking": "", "model": "deepseek-r1", "usage": {"input_tokens": 2900, "output_tokens": 540, "cache_read_tokens": 9400, "cache_write_tokens": 0, "reasoning_tokens": 620, "total_tokens": 12840, "cache_hit_ratio": 0.7642}, "tool_calls": [{"name": "edit", "call_id": "", "arguments_preview": "src/openapi/routes.ts", "output_preview": "Added cycle-safe chained $ref resolver", "is_error": false, "file_path": "src/openapi/routes.ts", "command": "", "kind": "write"}, {"name": "bash", "call_id": "", "arguments_preview": "pnpm vitest run src/openapi/", "output_preview": "14 passed (603 tests) in 1.9s", "is_error": false, "file_path": "", "command": "pnpm vitest run src/openapi/", "kind": "shell"}]}]}, {"id": "gemini:session-2026-12-07-4ff9", "agent": "gemini", "title": "优化 SQLite FTS5 中文分词检索与跨页游标排序性能（10.8x 提速）", "project": "hermes-lcm", "cwd": "~/workspace/hermes-lcm", "git_branch": "perf/two-stage-fts5", "model": "gemini-2.5-pro", "started_at": "2026-12-07T11:20:00Z", "updated_at": "2026-12-07T11:24:10Z", "turn_count": 2, "tool_call_count": 2, "error_count": 0, "usage": {"input_tokens": 3100, "output_tokens": 780, "cache_read_tokens": 11500, "cache_write_tokens": 0, "reasoning_tokens": 310, "total_tokens": 15380, "cache_hit_ratio": 0.7877}, "estimated_cost_usd": 0.0152, "files_edited": ["src/lcm/store.py"], "files_read": [], "source_path": "~/.gemini/tmp/chats/session-2026-12-07-4ff9.jsonl", "commands_run": ["pytest tests/test_lcm_core.py -k search"], "turns": [{"index": 0, "role": "user", "timestamp": "2026-12-07T11:20:00Z", "text": "25k 行消息表上执行 FTS5 联合查询非常慢，分析 EXPLAIN QUERY PLAN 并优化为两阶段 CTE，同时保证中文关键词检索不断裂。", "thinking": "", "model": "", "usage": {"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "cache_hit_ratio": 0.0}, "tool_calls": []}, {"index": 1, "role": "assistant", "timestamp": "2026-12-07T11:24:10Z", "text": "改写为 `WITH top AS MATERIALIZED (...) CROSS JOIN messages m ON m.id = top.rowid`，并补齐 `m.store_id DESC` 全序决胜键。25k 行基准查询耗时由 142ms 降至 13.1ms（10.8x 提速）。", "thinking": "Using +fts.rowid prevents SQLite from pushing the outer ORDER BY into a full table scan before FTS filtering.", "model": "gemini-2.5-pro", "usage": {"input_tokens": 3100, "output_tokens": 780, "cache_read_tokens": 11500, "cache_write_tokens": 0, "reasoning_tokens": 310, "total_tokens": 15380, "cache_hit_ratio": 0.7877}, "tool_calls": [{"name": "edit_file", "call_id": "", "arguments_preview": "src/lcm/store.py", "output_preview": "Rewrote MessageStore.search to two-stage FTS5 CTE", "is_error": false, "file_path": "src/lcm/store.py", "command": "", "kind": "write"}, {"name": "run_shell_command", "call_id": "", "arguments_preview": "pytest tests/test_lcm_core.py -k search", "output_preview": "73 passed in 0.42s", "is_error": false, "file_path": "", "command": "pytest tests/test_lcm_core.py -k search", "kind": "shell"}]}]}], "stats": {"total_sessions": 6, "total_turns": 13, "total_tool_calls": 17, "total_errors": 1, "usage": {"input_tokens": 28600, "output_tokens": 5470, "cache_read_tokens": 133800, "cache_write_tokens": 0, "reasoning_tokens": 1350, "total_tokens": 167870, "cache_hit_ratio": 0.8239}, "estimated_cost_usd": 0.1517, "by_agent": [{"agent": "antigravity", "sessions": 1, "turns": 2, "tool_calls": 3, "total_tokens": 56320, "cache_read_tokens": 48000, "estimated_cost_usd": 0.0377}, {"agent": "claude", "sessions": 1, "turns": 3, "tool_calls": 5, "total_tokens": 51310, "cache_read_tokens": 40500, "estimated_cost_usd": 0.0627}, {"agent": "codex", "sessions": 1, "turns": 2, "tool_calls": 3, "total_tokens": 18740, "cache_read_tokens": 14200, "estimated_cost_usd": 0.0139}, {"agent": "gemini", "sessions": 1, "turns": 2, "tool_calls": 2, "total_tokens": 15380, "cache_read_tokens": 11500, "estimated_cost_usd": 0.0152}, {"agent": "opencode", "sessions": 1, "turns": 2, "tool_calls": 2, "total_tokens": 13280, "cache_read_tokens": 10200, "estimated_cost_usd": 0.0181}, {"agent": "pi", "sessions": 1, "turns": 2, "tool_calls": 2, "total_tokens": 12840, "cache_read_tokens": 9400, "estimated_cost_usd": 0.0041}], "by_project": [{"project": "payment-api", "sessions": 2, "agents": ["claude", "codex"], "total_tokens": 70050, "estimated_cost_usd": 0.0766}, {"project": "botmux", "sessions": 1, "agents": ["antigravity"], "total_tokens": 56320, "estimated_cost_usd": 0.0377}, {"project": "hermes-lcm", "sessions": 1, "agents": ["gemini"], "total_tokens": 15380, "estimated_cost_usd": 0.0152}, {"project": "ovis", "sessions": 1, "agents": ["opencode"], "total_tokens": 13280, "estimated_cost_usd": 0.0181}, {"project": "fastmcp", "sessions": 1, "agents": ["pi"], "total_tokens": 12840, "estimated_cost_usd": 0.0041}], "by_model": [{"model": "claude-sonnet-4-5", "sessions": 2, "total_tokens": 64590, "estimated_cost_usd": 0.0808}, {"model": "gemini-3-pro", "sessions": 1, "total_tokens": 56320, "estimated_cost_usd": 0.0377}, {"model": "gemini-2.5-pro", "sessions": 1, "total_tokens": 15380, "estimated_cost_usd": 0.0152}, {"model": "gpt-5-codex", "sessions": 1, "total_tokens": 18740, "estimated_cost_usd": 0.0139}, {"model": "deepseek-r1", "sessions": 1, "total_tokens": 12840, "estimated_cost_usd": 0.0041}], "by_day": [{"day": "2026-12-07", "sessions": 1, "total_tokens": 15380, "estimated_cost_usd": 0.0152}, {"day": "2026-12-08", "sessions": 3, "total_tokens": 82890, "estimated_cost_usd": 0.0807}, {"day": "2026-12-09", "sessions": 2, "total_tokens": 69600, "estimated_cost_usd": 0.0558}], "top_edited_files": [{"file": "src/locks/redis_lock.py", "sessions": 2}, {"file": "test/bun-test-shim.ts", "sessions": 1}, {"file": "test/bun-shim-parity.test.ts", "sessions": 1}, {"file": "src/client/account-move.ts", "sessions": 1}, {"file": "src/metrics.py", "sessions": 1}, {"file": "tests/test_redis_lock.py", "sessions": 1}, {"file": "src/openapi/routes.ts", "sessions": 1}, {"file": "src/lcm/store.py", "sessions": 1}]}, "handoffs": {"antigravity:f86aa63c-5661": {"markdown": "# Cross-Agent Handoff Brief — Fix Bun waitFor real-timer shim parity under frozen Date.now() & performance.now()\n\n- **Source agent**: `antigravity` (`antigravity:f86aa63c-5661`)\n- **Project / CWD**: `botmux` (`~/workspace/botmux`, branch `fix/bun-shim-waitfor`)\n- **Activity**: 2 turns, 3 tool calls, last updated `2026-12-09T09:18:45Z`\n\n## Original Goal\nCI bun-test shard timed out at 180s when a suite spies on Date.now() or performance.now(). Align bun-test-shim.ts waitFor with Vitest's getSafeTimers() state machine.\n\n## Files Modified\n- `test/bun-test-shim.ts`\n- `test/bun-shim-parity.test.ts`\n\n## Recent Commands\n- `npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts`\n\n## Latest State from Previous Agent\nRewrote the real-timer branch using preload-captured safeSetTimeout/safeSetInterval and Vitest's promiseStatus state machine, with a shared WaitForState for bidirectional fake<->real callback transitions. Both Vitest and Bun pass 43/43 (15/15 stress).\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"antigravity\" session_id=\"antigravity:f86aa63c-5661\">\n  <title>Fix Bun waitFor real-timer shim parity under frozen Date.now() & performance.now()<\/title>\n  <project cwd=\"~/workspace/botmux\" branch=\"fix/bun-shim-waitfor\">botmux<\/project>\n  <goal>CI bun-test shard timed out at 180s when a suite spies on Date.now() or performance.now(). Align bun-test-shim.ts waitFor with Vitest's getSafeTimers() state machine.<\/goal>\n  <files_edited>\n    <file>test/bun-test-shim.ts<\/file>\n    <file>test/bun-shim-parity.test.ts<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts<\/cmd>\n  <\/recent_commands>\n  <latest_status>Rewrote the real-timer branch using preload-captured safeSetTimeout/safeSetInterval and Vitest's promiseStatus state machine, with a shared WaitForState for bidirectional fake<->real callback transitions. Both Vitest and Bun pass 43/43 (15/15 stress).<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"antigravity:f86aa63c-5661\",\n  \"source_agent\": \"antigravity\",\n  \"title\": \"Fix Bun waitFor real-timer shim parity under frozen Date.now() & performance.now()\",\n  \"project\": \"botmux\",\n  \"cwd\": \"~/workspace/botmux\",\n  \"git_branch\": \"fix/bun-shim-waitfor\",\n  \"model\": \"gemini-3-pro\",\n  \"updated_at\": \"2026-12-09T09:18:45Z\",\n  \"turn_count\": 2,\n  \"tool_call_count\": 3,\n  \"initial_goal\": \"CI bun-test shard timed out at 180s when a suite spies on Date.now() or performance.now(). Align bun-test-shim.ts waitFor with Vitest's getSafeTimers() state machine.\",\n  \"recent_user_requests\": [\n    \"CI bun-test shard timed out at 180s when a suite spies on Date.now() or performance.now(). Align bun-test-shim.ts waitFor with Vitest's getSafeTimers() state machine.\"\n  ],\n  \"files_edited\": [\n    \"test/bun-test-shim.ts\",\n    \"test/bun-shim-parity.test.ts\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"npx vitest run test/bun-shim-parity.test.ts && bun test test/bun-shim-parity.test.ts\"\n  ],\n  \"unresolved_or_failed_tools\": [],\n  \"latest_agent_summary\": \"Rewrote the real-timer branch using preload-captured safeSetTimeout/safeSetInterval and Vitest's promiseStatus state machine, with a shared WaitForState for bidirectional fake<->real callback transitions. Both Vitest and Bun pass 43/43 (15/15 stress).\"\n}"}, "opencode:ses_771b2e": {"markdown": "# Cross-Agent Handoff Brief — Cap Retry-After HTTP headers to 60s to prevent 32-bit timer overflow\n\n- **Source agent**: `opencode` (`opencode:ses_771b2e`)\n- **Project / CWD**: `ovis` (`~/workspace/ovis`, branch `fix/retry-after-cap`)\n- **Activity**: 2 turns, 2 tool calls, last updated `2026-12-09T06:15:30Z`\n\n## Original Goal\nA misbehaving upstream sent Retry-After: 999999999, overflowing Node/Bun 32-bit setTimeout to 1ms hot-loop. Clamp both delta-seconds and HTTP-date values to 60s.\n\n## Files Modified\n- `src/client/account-move.ts`\n\n## Recent Commands\n- `bun test test/account-move.test.ts --rerun-each 10`\n\n## Latest State from Previous Agent\nExported `SERVICE_RETRY_MAX_MS = 60_000` and `retryAfterDelayMs()` clamping both integer seconds and HTTP-date headers. Verified 147/147 tests + `--rerun-each 10`.\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"opencode\" session_id=\"opencode:ses_771b2e\">\n  <title>Cap Retry-After HTTP headers to 60s to prevent 32-bit timer overflow<\/title>\n  <project cwd=\"~/workspace/ovis\" branch=\"fix/retry-after-cap\">ovis<\/project>\n  <goal>A misbehaving upstream sent Retry-After: 999999999, overflowing Node/Bun 32-bit setTimeout to 1ms hot-loop. Clamp both delta-seconds and HTTP-date values to 60s.<\/goal>\n  <files_edited>\n    <file>src/client/account-move.ts<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>bun test test/account-move.test.ts --rerun-each 10<\/cmd>\n  <\/recent_commands>\n  <latest_status>Exported `SERVICE_RETRY_MAX_MS = 60_000` and `retryAfterDelayMs()` clamping both integer seconds and HTTP-date headers. Verified 147/147 tests + `--rerun-each 10`.<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"opencode:ses_771b2e\",\n  \"source_agent\": \"opencode\",\n  \"title\": \"Cap Retry-After HTTP headers to 60s to prevent 32-bit timer overflow\",\n  \"project\": \"ovis\",\n  \"cwd\": \"~/workspace/ovis\",\n  \"git_branch\": \"fix/retry-after-cap\",\n  \"model\": \"claude-sonnet-4-5\",\n  \"updated_at\": \"2026-12-09T06:15:30Z\",\n  \"turn_count\": 2,\n  \"tool_call_count\": 2,\n  \"initial_goal\": \"A misbehaving upstream sent Retry-After: 999999999, overflowing Node/Bun 32-bit setTimeout to 1ms hot-loop. Clamp both delta-seconds and HTTP-date values to 60s.\",\n  \"recent_user_requests\": [\n    \"A misbehaving upstream sent Retry-After: 999999999, overflowing Node/Bun 32-bit setTimeout to 1ms hot-loop. Clamp both delta-seconds and HTTP-date values to 60s.\"\n  ],\n  \"files_edited\": [\n    \"src/client/account-move.ts\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"bun test test/account-move.test.ts --rerun-each 10\"\n  ],\n  \"unresolved_or_failed_tools\": [],\n  \"latest_agent_summary\": \"Exported `SERVICE_RETRY_MAX_MS = 60_000` and `retryAfterDelayMs()` clamping both integer seconds and HTTP-date headers. Verified 147/147 tests + `--rerun-each 10`.\"\n}"}, "codex:019df41b-7c02-71a0": {"markdown": "# Cross-Agent Handoff Brief — Handoff from Claude: add Prometheus metric for fencing-token rejections\n\n- **Source agent**: `codex` (`codex:019df41b-7c02-71a0`)\n- **Project / CWD**: `payment-api` (`~/workspace/payment-api`, branch `fix/redis-lock-monotonic`)\n- **Activity**: 2 turns, 3 tool calls, last updated `2026-12-08T15:03:11Z`\n\n## Original Goal\nContinuing from Claude's handoff brief on `src/locks/redis_lock.py`. Add a counter `redis_lock_fencing_rejected_total` and verify metrics endpoint output.\n\n## Files Modified\n- `src/metrics.py`\n- `src/locks/redis_lock.py`\n\n## Recent Commands\n- `pytest tests/test_redis_lock.py tests/test_metrics.py`\n\n## Latest State from Previous Agent\nWired `redis_lock_fencing_rejected_total` in `src/metrics.py` and incremented it inside `RedisLock.renew()` when the Lua script returns `0`.\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"codex\" session_id=\"codex:019df41b-7c02-71a0\">\n  <title>Handoff from Claude: add Prometheus metric for fencing-token rejections<\/title>\n  <project cwd=\"~/workspace/payment-api\" branch=\"fix/redis-lock-monotonic\">payment-api<\/project>\n  <goal>Continuing from Claude's handoff brief on `src/locks/redis_lock.py`. Add a counter `redis_lock_fencing_rejected_total` and verify metrics endpoint output.<\/goal>\n  <files_edited>\n    <file>src/metrics.py<\/file>\n    <file>src/locks/redis_lock.py<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>pytest tests/test_redis_lock.py tests/test_metrics.py<\/cmd>\n  <\/recent_commands>\n  <latest_status>Wired `redis_lock_fencing_rejected_total` in `src/metrics.py` and incremented it inside `RedisLock.renew()` when the Lua script returns `0`.<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"codex:019df41b-7c02-71a0\",\n  \"source_agent\": \"codex\",\n  \"title\": \"Handoff from Claude: add Prometheus metric for fencing-token rejections\",\n  \"project\": \"payment-api\",\n  \"cwd\": \"~/workspace/payment-api\",\n  \"git_branch\": \"fix/redis-lock-monotonic\",\n  \"model\": \"gpt-5-codex\",\n  \"updated_at\": \"2026-12-08T15:03:11Z\",\n  \"turn_count\": 2,\n  \"tool_call_count\": 3,\n  \"initial_goal\": \"Continuing from Claude's handoff brief on `src/locks/redis_lock.py`. Add a counter `redis_lock_fencing_rejected_total` and verify metrics endpoint output.\",\n  \"recent_user_requests\": [\n    \"Continuing from Claude's handoff brief on `src/locks/redis_lock.py`. Add a counter `redis_lock_fencing_rejected_total` and verify metrics endpoint output.\"\n  ],\n  \"files_edited\": [\n    \"src/metrics.py\",\n    \"src/locks/redis_lock.py\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"pytest tests/test_redis_lock.py tests/test_metrics.py\"\n  ],\n  \"unresolved_or_failed_tools\": [],\n  \"latest_agent_summary\": \"Wired `redis_lock_fencing_rejected_total` in `src/metrics.py` and incremented it inside `RedisLock.renew()` when the Lua script returns `0`.\"\n}"}, "claude:a91f4c20-8e31-41b2": {"markdown": "# Cross-Agent Handoff Brief — Fix distributed Redis lock renewal race under clock skew\n\n- **Source agent**: `claude` (`claude:a91f4c20-8e31-41b2`)\n- **Project / CWD**: `payment-api` (`~/workspace/payment-api`, branch `fix/redis-lock-monotonic`)\n- **Activity**: 3 turns, 5 tool calls, last updated `2026-12-08T14:12:40Z`\n\n## Original Goal\nOur checkout worker occasionally double-charges when NTP jumps backward. Suspect src/locks/redis_lock.py uses time.time() instead of time.monotonic(). Investigate and write a TDD regression test.\n\n## Files Modified\n- `src/locks/redis_lock.py`\n- `tests/test_redis_lock.py`\n\n## Recent Commands\n- `pytest tests/test_redis_lock.py -q`\n\n## Recent Errors / Blockers\n- **Bash** (`pytest tests/test_redis_lock.py -q`): FAILED tests/test_redis_lock.py::test_clock_skew_expiry - AssertionError: lease still reported valid\n\n## Latest State from Previous Agent\nReplaced `time.time()` with `time.monotonic()` for lease deadlines and added a Lua fencing-token guard so expired renewals fail closed. All 42 tests pass (note: test fixture token [REDACTED:ANTHROPIC_KEY] was auto-redacted on export).\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"claude\" session_id=\"claude:a91f4c20-8e31-41b2\">\n  <title>Fix distributed Redis lock renewal race under clock skew<\/title>\n  <project cwd=\"~/workspace/payment-api\" branch=\"fix/redis-lock-monotonic\">payment-api<\/project>\n  <goal>Our checkout worker occasionally double-charges when NTP jumps backward. Suspect src/locks/redis_lock.py uses time.time() instead of time.monotonic(). Investigate and write a TDD regression test.<\/goal>\n  <files_edited>\n    <file>src/locks/redis_lock.py<\/file>\n    <file>tests/test_redis_lock.py<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>pytest tests/test_redis_lock.py -q<\/cmd>\n  <\/recent_commands>\n  <errors>\n    <error tool=\"Bash\">pytest tests/test_redis_lock.py -q :: FAILED tests/test_redis_lock.py::test_clock_skew_expiry - AssertionError: lease still reported valid<\/error>\n  <\/errors>\n  <latest_status>Replaced `time.time()` with `time.monotonic()` for lease deadlines and added a Lua fencing-token guard so expired renewals fail closed. All 42 tests pass (note: test fixture token [REDACTED:ANTHROPIC_KEY] was auto-redacted on export).<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"claude:a91f4c20-8e31-41b2\",\n  \"source_agent\": \"claude\",\n  \"title\": \"Fix distributed Redis lock renewal race under clock skew\",\n  \"project\": \"payment-api\",\n  \"cwd\": \"~/workspace/payment-api\",\n  \"git_branch\": \"fix/redis-lock-monotonic\",\n  \"model\": \"claude-sonnet-4-5\",\n  \"updated_at\": \"2026-12-08T14:12:40Z\",\n  \"turn_count\": 3,\n  \"tool_call_count\": 5,\n  \"initial_goal\": \"Our checkout worker occasionally double-charges when NTP jumps backward. Suspect src/locks/redis_lock.py uses time.time() instead of time.monotonic(). Investigate and write a TDD regression test.\",\n  \"recent_user_requests\": [\n    \"Our checkout worker occasionally double-charges when NTP jumps backward. Suspect src/locks/redis_lock.py uses time.time() instead of time.monotonic(). Investigate and write a TDD regression test.\"\n  ],\n  \"files_edited\": [\n    \"src/locks/redis_lock.py\",\n    \"tests/test_redis_lock.py\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"pytest tests/test_redis_lock.py -q\"\n  ],\n  \"unresolved_or_failed_tools\": [\n    {\n      \"name\": \"Bash\",\n      \"target\": \"pytest tests/test_redis_lock.py -q\",\n      \"output\": \"FAILED tests/test_redis_lock.py::test_clock_skew_expiry - AssertionError: lease still reported valid\"\n    }\n  ],\n  \"latest_agent_summary\": \"Replaced `time.time()` with `time.monotonic()` for lease deadlines and added a Lua fencing-token guard so expired renewals fail closed. All 42 tests pass (note: test fixture token [REDACTED:ANTHROPIC_KEY] was auto-redacted on export).\"\n}"}, "pi:9c2e8a11-40fb": {"markdown": "# Cross-Agent Handoff Brief — Audit OpenAPI chained $ref resolution for FastMCP route extraction\n\n- **Source agent**: `pi` (`pi:9c2e8a11-40fb`)\n- **Project / CWD**: `fastmcp` (`~/workspace/fastmcp`, branch `fix/chained-refs`)\n- **Activity**: 2 turns, 2 tool calls, last updated `2026-12-08T18:44:22Z`\n\n## Original Goal\nOpenAPI specs with chained $ref -> $ref inside requestBody and parameters silently drop fields in extractRoutes. Trace and fix with cycle protection.\n\n## Files Modified\n- `src/openapi/routes.ts`\n\n## Recent Commands\n- `pnpm vitest run src/openapi/`\n\n## Latest State from Previous Agent\nAdded `resolveRefDeep()` with a visited-pointer set in `src/openapi/routes.ts`. Verified 603/603 OpenAPI tests pass with zero lint warnings.\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"pi\" session_id=\"pi:9c2e8a11-40fb\">\n  <title>Audit OpenAPI chained $ref resolution for FastMCP route extraction<\/title>\n  <project cwd=\"~/workspace/fastmcp\" branch=\"fix/chained-refs\">fastmcp<\/project>\n  <goal>OpenAPI specs with chained $ref -> $ref inside requestBody and parameters silently drop fields in extractRoutes. Trace and fix with cycle protection.<\/goal>\n  <files_edited>\n    <file>src/openapi/routes.ts<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>pnpm vitest run src/openapi/<\/cmd>\n  <\/recent_commands>\n  <latest_status>Added `resolveRefDeep()` with a visited-pointer set in `src/openapi/routes.ts`. Verified 603/603 OpenAPI tests pass with zero lint warnings.<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"pi:9c2e8a11-40fb\",\n  \"source_agent\": \"pi\",\n  \"title\": \"Audit OpenAPI chained $ref resolution for FastMCP route extraction\",\n  \"project\": \"fastmcp\",\n  \"cwd\": \"~/workspace/fastmcp\",\n  \"git_branch\": \"fix/chained-refs\",\n  \"model\": \"deepseek-r1\",\n  \"updated_at\": \"2026-12-08T18:44:22Z\",\n  \"turn_count\": 2,\n  \"tool_call_count\": 2,\n  \"initial_goal\": \"OpenAPI specs with chained $ref -> $ref inside requestBody and parameters silently drop fields in extractRoutes. Trace and fix with cycle protection.\",\n  \"recent_user_requests\": [\n    \"OpenAPI specs with chained $ref -> $ref inside requestBody and parameters silently drop fields in extractRoutes. Trace and fix with cycle protection.\"\n  ],\n  \"files_edited\": [\n    \"src/openapi/routes.ts\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"pnpm vitest run src/openapi/\"\n  ],\n  \"unresolved_or_failed_tools\": [],\n  \"latest_agent_summary\": \"Added `resolveRefDeep()` with a visited-pointer set in `src/openapi/routes.ts`. Verified 603/603 OpenAPI tests pass with zero lint warnings.\"\n}"}, "gemini:session-2026-12-07-4ff9": {"markdown": "# Cross-Agent Handoff Brief — 优化 SQLite FTS5 中文分词检索与跨页游标排序性能（10.8x 提速）\n\n- **Source agent**: `gemini` (`gemini:session-2026-12-07-4ff9`)\n- **Project / CWD**: `hermes-lcm` (`~/workspace/hermes-lcm`, branch `perf/two-stage-fts5`)\n- **Activity**: 2 turns, 2 tool calls, last updated `2026-12-07T11:24:10Z`\n\n## Original Goal\n25k 行消息表上执行 FTS5 联合查询非常慢，分析 EXPLAIN QUERY PLAN 并优化为两阶段 CTE，同时保证中文关键词检索不断裂。\n\n## Files Modified\n- `src/lcm/store.py`\n\n## Recent Commands\n- `pytest tests/test_lcm_core.py -k search`\n\n## Latest State from Previous Agent\n改写为 `WITH top AS MATERIALIZED (...) CROSS JOIN messages m ON m.id = top.rowid`，并补齐 `m.store_id DESC` 全序决胜键。25k 行基准查询耗时由 142ms 降至 13.1ms（10.8x 提速）。\n\n---\n*Continue from the state above. Verify modified files before making further edits.*", "xml": "<session_handoff source_agent=\"gemini\" session_id=\"gemini:session-2026-12-07-4ff9\">\n  <title>优化 SQLite FTS5 中文分词检索与跨页游标排序性能（10.8x 提速）<\/title>\n  <project cwd=\"~/workspace/hermes-lcm\" branch=\"perf/two-stage-fts5\">hermes-lcm<\/project>\n  <goal>25k 行消息表上执行 FTS5 联合查询非常慢，分析 EXPLAIN QUERY PLAN 并优化为两阶段 CTE，同时保证中文关键词检索不断裂。<\/goal>\n  <files_edited>\n    <file>src/lcm/store.py<\/file>\n  <\/files_edited>\n  <recent_commands>\n    <cmd>pytest tests/test_lcm_core.py -k search<\/cmd>\n  <\/recent_commands>\n  <latest_status>改写为 `WITH top AS MATERIALIZED (...) CROSS JOIN messages m ON m.id = top.rowid`，并补齐 `m.store_id DESC` 全序决胜键。25k 行基准查询耗时由 142ms 降至 13.1ms（10.8x 提速）。<\/latest_status>\n<\/session_handoff>", "json": "{\n  \"session_id\": \"gemini:session-2026-12-07-4ff9\",\n  \"source_agent\": \"gemini\",\n  \"title\": \"优化 SQLite FTS5 中文分词检索与跨页游标排序性能（10.8x 提速）\",\n  \"project\": \"hermes-lcm\",\n  \"cwd\": \"~/workspace/hermes-lcm\",\n  \"git_branch\": \"perf/two-stage-fts5\",\n  \"model\": \"gemini-2.5-pro\",\n  \"updated_at\": \"2026-12-07T11:24:10Z\",\n  \"turn_count\": 2,\n  \"tool_call_count\": 2,\n  \"initial_goal\": \"25k 行消息表上执行 FTS5 联合查询非常慢，分析 EXPLAIN QUERY PLAN 并优化为两阶段 CTE，同时保证中文关键词检索不断裂。\",\n  \"recent_user_requests\": [\n    \"25k 行消息表上执行 FTS5 联合查询非常慢，分析 EXPLAIN QUERY PLAN 并优化为两阶段 CTE，同时保证中文关键词检索不断裂。\"\n  ],\n  \"files_edited\": [\n    \"src/lcm/store.py\"\n  ],\n  \"files_read\": [],\n  \"recent_commands\": [\n    \"pytest tests/test_lcm_core.py -k search\"\n  ],\n  \"unresolved_or_failed_tools\": [],\n  \"latest_agent_summary\": \"改写为 `WITH top AS MATERIALIZED (...) CROSS JOIN messages m ON m.id = top.rowid`，并补齐 `m.store_id DESC` 全序决胜键。25k 行基准查询耗时由 142ms 降至 13.1ms（10.8x 提速）。\"\n}"}}}</script>
+<script>
+const AGENT_COLORS = {
+  claude: '#d97757',
+  codex: '#10a37f',
+  antigravity: '#3b82f6',
+  gemini: '#f59e0b',
+  pi: '#e11d48',
+  hermes: '#6366f1',
+  opencode: '#06b6d4',
+};
+
+const demoEl = document.getElementById('loom-demo-bundle');
+const DEMO = demoEl ? JSON.parse(demoEl.textContent) : null;
+if (DEMO) {
+  document.getElementById('mode-badge').style.display = 'inline-block';
+  document.getElementById('btn-sync').style.display = 'none';
+}
+
+const state = {
+  sessions: [],
+  hits: null,
+  stats: null,
+  agentFilter: '',
+  query: '',
+  selectedId: null,
+  selectedSession: null,
+  highlightTurn: null,
+  turnFilter: 'all',
+  view: 'session', // 'session' | 'analytics'
+};
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtTok = n => n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n||0);
+const fmtDate = s => s ? s.slice(0, 16).replace('T', ' ') : '';
+const agentColor = a => AGENT_COLORS[a] || '#64748b';
+
+function highlightSnippet(raw) {
+  return esc(raw).replace(/\[\[([^\]]+)\]\]/g, '<mark>$1</mark>');
+}
+
+async function apiGet(path) {
+  if (DEMO) return demoApi(path);
+  const res = await fetch(path);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+function demoApi(path) {
+  const u = new URL(path, 'http://local');
+  if (u.pathname === '/api/stats') return DEMO.stats;
+  if (u.pathname === '/api/sessions') {
+    const ag = u.searchParams.get('agent') || '';
+    return DEMO.sessions
+      .filter(s => !ag || s.agent === ag)
+      .map(({turns, commands_run, ...summary}) => summary);
+  }
+  if (u.pathname === '/api/search') {
+    const q = (u.searchParams.get('q') || '').trim().toLowerCase();
+    const ag = u.searchParams.get('agent') || '';
+    const hits = [];
+    for (const s of DEMO.sessions) {
+      if (ag && s.agent !== ag) continue;
+      for (const t of s.turns) {
+        const blob = [t.text, ...(t.tool_calls||[]).map(c => c.name+' '+c.arguments_preview+' '+c.output_preview)].join(' ');
+        const idx = blob.toLowerCase().indexOf(q);
+        if (idx >= 0) {
+          const start = Math.max(0, idx - 65);
+          const end = Math.min(blob.length, idx + q.length + 75);
+          const piece = blob.slice(start, end);
+          const rel = idx - start;
+          const snip = (start > 0 ? '… ' : '') + piece.slice(0, rel) + '[[' + piece.slice(rel, rel + q.length) + ']]' + piece.slice(rel + q.length) + (end < blob.length ? ' …' : '');
+          hits.push({
+            session_id: s.id, agent: s.agent, title: s.title, project: s.project,
+            model: s.model, updated_at: s.updated_at, turn_index: t.index, role: t.role, snippet: snip
+          });
+          break;
+        }
+      }
+    }
+    return hits;
+  }
+  const m = u.pathname.match(/^\/api\/sessions\/([^/]+)(\/handoff)?$/);
+  if (m) {
+    const sid = decodeURIComponent(m[1]);
+    const sess = DEMO.sessions.find(s => s.id === sid);
+    if (!sess) throw new Error('Not found');
+    if (m[2] === '/handoff') {
+      const fmt = u.searchParams.get('format') || 'markdown';
+      const budget = Number(u.searchParams.get('budget') || 1800);
+      const raw = (DEMO.handoffs[sid] && DEMO.handoffs[sid][fmt]) || DEMO.handoffs[sid]?.markdown || '';
+      const maxChars = Math.max(400, Math.floor(budget * 3.6));
+      return { handoff: raw.length > maxChars ? raw.slice(0, maxChars - 14) + '\n… [truncated]' : raw };
+    }
+    return sess;
+  }
+  throw new Error('Unknown demo path: ' + path);
+}
+
+function renderChips() {
+  const counts = {};
+  for (const s of state.sessions) counts[s.agent] = (counts[s.agent] || 0) + 1;
+  const agents = Object.keys(AGENT_COLORS).filter(a => counts[a] || state.agentFilter === a);
+  const el = document.getElementById('agent-chips');
+  el.innerHTML = [
+    `<button class="chip ${!state.agentFilter ? 'active' : ''}" data-agent="">All (${state.sessions.length})</button>`,
+    ...agents.map(a => `<button class="chip ${state.agentFilter === a ? 'active' : ''}" data-agent="${a}"><span class="dot" style="background:${agentColor(a)}"></span>${a} (${counts[a]||0})</button>`)
+  ].join('');
+  el.querySelectorAll('.chip').forEach(btn => btn.addEventListener('click', async () => {
+    state.agentFilter = btn.dataset.agent;
+    await refreshList();
+  }));
+}
+
+function renderList() {
+  const listEl = document.getElementById('session-list');
+  const countEl = document.getElementById('list-count');
+  if (state.hits !== null) {
+    countEl.textContent = `${state.hits.length} search hit(s)`;
+    if (!state.hits.length) {
+      listEl.innerHTML = '<div class="empty" style="padding:28px">No matching turns.</div>';
+      return;
+    }
+    listEl.innerHTML = state.hits.map(h => `
+      <div class="s-item ${state.selectedId === h.session_id ? 'active' : ''}" data-id="${esc(h.session_id)}" data-turn="${h.turn_index}">
+        <div class="s-row1">
+          <span class="agent-tag" style="background:${agentColor(h.agent)}">${esc(h.agent)}</span>
+          <span class="s-proj">${esc(h.project)}</span>
+          <span class="s-time">#${h.turn_index + 1}</span>
+        </div>
+        <div class="s-title">${esc(h.title)}</div>
+        <div class="hit-snippet">${highlightSnippet(h.snippet)}</div>
+      </div>`).join('');
+  } else {
+    const visible = state.sessions.filter(s => !state.agentFilter || s.agent === state.agentFilter);
+    countEl.textContent = `${visible.length} session(s)`;
+    if (!visible.length) {
+      listEl.innerHTML = '<div class="empty" style="padding:28px">No sessions found.</div>';
+      return;
+    }
+    listEl.innerHTML = visible.map(s => `
+      <div class="s-item ${state.selectedId === s.id ? 'active' : ''}" data-id="${esc(s.id)}">
+        <div class="s-row1">
+          <span class="agent-tag" style="background:${agentColor(s.agent)}">${esc(s.agent)}</span>
+          <span class="s-proj">${esc(s.project)}</span>
+          <span class="s-time">${fmtDate(s.updated_at)}</span>
+        </div>
+        <div class="s-title">${esc(s.title)}</div>
+        <div class="s-stats">
+          <span>${s.turn_count}t</span>
+          <span>${s.tool_call_count} tools</span>
+          <span>${fmtTok(s.usage.total_tokens)} tok</span>
+          <span>$${(s.estimated_cost_usd||0).toFixed(2)}</span>
+          ${s.error_count ? `<span class="s-err">${s.error_count} err</span>` : ''}
+        </div>
+      </div>`).join('');
+  }
+  listEl.querySelectorAll('.s-item').forEach(node => node.addEventListener('click', () => {
+    const turnIdx = node.dataset.turn !== undefined ? Number(node.dataset.turn) : null;
+    selectSession(node.dataset.id, turnIdx);
+  }));
+}
+
+function renderTokenWaterfall(turns) {
+  const pts = turns.map(t => ({
+    idx: t.index,
+    total: (t.usage && t.usage.total_tokens) || 0,
+    cached: (t.usage && t.usage.cache_read_tokens) || 0,
+  }));
+  const maxVal = Math.max(1, ...pts.map(p => p.total));
+  if (maxVal <= 1) return '';
+  const w = Math.max(300, pts.length * 14);
+  const bw = Math.max(4, Math.min(18, (w / Math.max(1, pts.length)) - 3));
+  const bars = pts.map((p, i) => {
+    const x = i * (w / pts.length);
+    const hTot = Math.max(2, (p.total / maxVal) * 58);
+    const hCache = Math.max(0, (p.cached / maxVal) * 58);
+    return `
+      <g>
+        <title>Turn #${p.idx+1}: ${fmtTok(p.total)} tok (${fmtTok(p.cached)} cache read)</title>
+        <rect x="${x.toFixed(1)}" y="${(62 - hTot).toFixed(1)}" width="${bw.toFixed(1)}" height="${hTot.toFixed(1)}" rx="2" fill="#3b82f6" opacity="0.85" />
+        ${hCache > 0 ? `<rect x="${x.toFixed(1)}" y="${(62 - hCache).toFixed(1)}" width="${bw.toFixed(1)}" height="${hCache.toFixed(1)}" rx="2" fill="#10b981" opacity="0.9" />` : ''}
+      </g>`;
+  }).join('');
+  return `
+    <div class="chart-card">
+      <div class="chart-head">
+        <span>Turn-by-Turn Token & Cache Waterfall (Peak: ${fmtTok(maxVal)})</span>
+        <span><span style="color:#3b82f6">■</span> Total &nbsp;<span style="color:#10b981">■</span> Cache Read</span>
+      </div>
+      <svg class="chart-svg" viewBox="0 0 ${w} 66" preserveAspectRatio="none">${bars}</svg>
+    </div>`;
+}
+
+function renderSessionDetail() {
+  const pane = document.getElementById('main-pane');
+  const s = state.selectedSession;
+  if (!s) {
+    pane.innerHTML = '<div class="empty">Select a session from the left rail.</div>';
+    return;
+  }
+  const filesHtml = [
+    ...(s.files_edited || []).map(f => `<span class="file-pill edited">✎ ${esc(f)}</span>`),
+    ...(s.files_read || []).filter(f => !(s.files_edited||[]).includes(f)).slice(0, 8).map(f => `<span class="file-pill">◦ ${esc(f)}</span>`),
+  ].join('');
+
+  const filteredTurns = (s.turns || []).filter(t => {
+    if (state.turnFilter === 'user') return t.role === 'user';
+    if (state.turnFilter === 'tools') return (t.tool_calls || []).length > 0;
+    if (state.turnFilter === 'errors') return (t.tool_calls || []).some(tc => tc.is_error);
+    return true;
+  });
+
+  const turnsHtml = filteredTurns.map(t => {
+    const toolsHtml = (t.tool_calls || []).map(tc => `
+      <div class="tc ${tc.is_error ? 'err' : ''}">
+        <div class="tc-top">
+          <span class="tc-kind">${esc(tc.kind)}</span>
+          <span class="tc-name">${esc(tc.name)}</span>
+          <span class="tc-arg" title="${esc(tc.arguments_preview)}">${esc(tc.arguments_preview)}</span>
+          ${tc.is_error ? '<span style="color:var(--err);font-weight:700">ERR</span>' : ''}
+        </div>
+        ${tc.output_preview ? `<div class="tc-out">${esc(tc.output_preview)}</div>` : ''}
+      </div>`).join('');
+    const thinkHtml = t.thinking ? `<details class="think"><summary>Reasoning / Thinking (${t.thinking.length} chars)</summary><pre>${esc(t.thinking)}</pre></details>` : '';
+    const tokStr = t.usage && t.usage.total_tokens ? `${fmtTok(t.usage.total_tokens)} tok` : '';
+    const hl = state.highlightTurn === t.index ? 'highlighted' : '';
+    return `
+      <article class="turn ${esc(t.role)} ${hl}" id="turn-${t.index}">
+        <div class="turn-head">
+          <span class="turn-role">#${t.index + 1} · ${esc(t.role)}</span>
+          <span>${[t.model, tokStr, fmtDate(t.timestamp)].filter(Boolean).map(esc).join(' · ')}</span>
+        </div>
+        ${t.text ? `<pre class="turn-body">${esc(t.text)}</pre>` : ''}
+        ${thinkHtml}
+        ${toolsHtml ? `<div class="tc-list">${toolsHtml}</div>` : ''}
+      </article>`;
+  }).join('');
+
+  pane.innerHTML = `
+    <div class="detail-head">
+      <div class="detail-top">
+        <div>
+          <span class="agent-tag" style="background:${agentColor(s.agent)}">${esc(s.agent)}</span>
+          <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-left:8px">${esc(s.id)}</span>
+          <h1 class="detail-title">${esc(s.title)}</h1>
+          <div class="detail-sub">
+            <span>Project: <strong>${esc(s.project)}</strong></span>
+            ${s.git_branch ? `<span>Branch: <strong>${esc(s.git_branch)}</strong></span>` : ''}
+            ${s.model ? `<span>Model: <strong>${esc(s.model)}</strong></span>` : ''}
+            ${s.cwd ? `<span>CWD: ${esc(s.cwd)}</span>` : ''}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
+          <button class="btn" id="btn-export-html">Export Redacted HTML (e)</button>
+        </div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">Turns</div><div class="v">${s.turn_count}</div></div>
+        <div class="kpi"><div class="k">Tool Calls</div><div class="v">${s.tool_call_count}</div></div>
+        <div class="kpi"><div class="k">Total Tokens</div><div class="v">${fmtTok(s.usage.total_tokens)}</div></div>
+        <div class="kpi"><div class="k">Cache Hit</div><div class="v">${Math.round((s.usage.cache_hit_ratio||0)*100)}%</div></div>
+        <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${(s.estimated_cost_usd||0).toFixed(3)}</div></div>
+      </div>
+      ${renderTokenWaterfall(s.turns || [])}
+      ${filesHtml ? `<div class="files-strip">${filesHtml}</div>` : ''}
+      <div class="detail-bar">
+        <button class="tab-btn ${state.turnFilter==='all'?'active':''}" data-tf="all">All Turns (${s.turn_count})</button>
+        <button class="tab-btn ${state.turnFilter==='user'?'active':''}" data-tf="user">User Prompts</button>
+        <button class="tab-btn ${state.turnFilter==='tools'?'active':''}" data-tf="tools">With Tools</button>
+        <button class="tab-btn ${state.turnFilter==='errors'?'active':''}" data-tf="errors">Errors (${s.error_count})</button>
+      </div>
+    </div>
+    <div>${turnsHtml || '<div class="empty">No turns match this filter.</div>'}</div>
+  `;
+
+  pane.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => {
+    state.turnFilter = b.dataset.tf;
+    renderSessionDetail();
+  }));
+  document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
+  document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
+
+  if (state.highlightTurn !== null) {
+    const target = document.getElementById('turn-' + state.highlightTurn);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+async function renderAnalytics() {
+  state.view = 'analytics';
+  document.getElementById('btn-stats').classList.add('active');
+  const data = await apiGet('/api/stats');
+  state.stats = data;
+  const pane = document.getElementById('main-pane');
+  const maxAg = Math.max(1, ...(data.by_agent||[]).map(a => a.sessions));
+  const maxPr = Math.max(1, ...(data.by_project||[]).map(p => p.sessions));
+  const maxFile = Math.max(1, ...(data.top_edited_files||[]).map(f => f.sessions));
+
+  pane.innerHTML = `
+    <div class="detail-head">
+      <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
+      <div class="detail-sub">Unified local telemetry across Claude Code, Codex, Antigravity, Gemini CLI, Pi, Hermes & OpenCode.</div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">Sessions</div><div class="v">${data.total_sessions}</div></div>
+        <div class="kpi"><div class="k">Total Turns</div><div class="v">${fmtTok(data.total_turns)}</div></div>
+        <div class="kpi"><div class="k">Tool Calls</div><div class="v">${fmtTok(data.total_tool_calls)}</div></div>
+        <div class="kpi"><div class="k">Total Tokens</div><div class="v">${fmtTok(data.usage.total_tokens)}</div></div>
+        <div class="kpi"><div class="k">Cache Hit</div><div class="v">${Math.round((data.usage.cache_hit_ratio||0)*100)}%</div></div>
+        <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${(data.estimated_cost_usd||0).toFixed(2)}</div></div>
+      </div>
+    </div>
+    <div class="analytics-grid">
+      <div class="card">
+        <h3>By Agent</h3>
+        ${(data.by_agent||[]).map(a => `
+          <div class="bar-row">
+            <span><strong style="color:${agentColor(a.agent)}">${esc(a.agent)}</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(a.sessions/maxAg*100).toFixed(1)}%;background:${agentColor(a.agent)}"></div></div>
+            <span class="bar-val">${a.sessions} · $${a.estimated_cost_usd.toFixed(1)}</span>
+          </div>`).join('')}
+      </div>
+      <div class="card">
+        <h3>Top Projects (Multi-Agent)</h3>
+        ${(data.by_project||[]).slice(0, 8).map(p => `
+          <div class="bar-row">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.project)} (${p.agents.join(', ')})">${esc(p.project)}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(p.sessions/maxPr*100).toFixed(1)}%;background:var(--accent)"></div></div>
+            <span class="bar-val">${p.sessions} · ${p.agents.length}ag</span>
+          </div>`).join('')}
+      </div>
+      <div class="card">
+        <h3>Most Edited Files</h3>
+        ${(data.top_edited_files||[]).slice(0, 8).map(f => `
+          <div class="bar-row">
+            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.file)}">${esc(f.file.split('/').slice(-2).join('/'))}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(f.sessions/maxFile*100).toFixed(1)}%;background:var(--ok)"></div></div>
+            <span class="bar-val">${f.sessions} sess</span>
+          </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}
+      </div>
+    </div>`;
+}
+
+async function selectSession(id, highlightTurn = null) {
+  state.view = 'session';
+  document.getElementById('btn-stats').classList.remove('active');
+  state.selectedId = id;
+  state.highlightTurn = highlightTurn;
+  state.turnFilter = 'all';
+  renderList();
+  state.selectedSession = await apiGet('/api/sessions/' + encodeURIComponent(id));
+  renderSessionDetail();
+}
+
+async function openHandoffModal() {
+  if (!state.selectedId) return;
+  document.getElementById('handoff-modal').classList.add('open');
+  await refreshHandoff();
+}
+
+async function refreshHandoff() {
+  const fmt = document.getElementById('ho-fmt').value;
+  const budget = document.getElementById('ho-budget').value;
+  document.getElementById('ho-budget-val').textContent = budget + ' tok';
+  const res = await apiGet(`/api/sessions/${encodeURIComponent(state.selectedId)}/handoff?format=${fmt}&budget=${budget}`);
+  document.getElementById('handoff-text').textContent = res.handoff || '';
+}
+
+function downloadReplayHtml() {
+  if (!state.selectedId) return;
+  if (DEMO) {
+    const blob = new Blob([JSON.stringify(state.selectedSession, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = state.selectedId.replace(/[:/]/g, '_') + '.json';
+    a.click();
+    return;
+  }
+  window.location.href = `/api/sessions/${encodeURIComponent(state.selectedId)}/export`;
+}
+
+async function refreshList() {
+  const q = state.query.trim();
+  if (q) {
+    const params = new URLSearchParams({ q });
+    if (state.agentFilter) params.set('agent', state.agentFilter);
+    state.hits = await apiGet('/api/search?' + params.toString());
+  } else {
+    state.hits = null;
+  }
+  renderChips();
+  renderList();
+}
+
+async function boot() {
+  state.sessions = await apiGet('/api/sessions?limit=200');
+  renderChips();
+  renderList();
+  if (state.sessions.length) {
+    await selectSession(state.sessions[0].id);
+  }
+}
+
+let searchTimer = null;
+document.getElementById('global-search').addEventListener('input', e => {
+  state.query = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refreshList, 140);
+});
+document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
+document.getElementById('brand-home').addEventListener('click', () => {
+  if (state.selectedId) selectSession(state.selectedId);
+});
+document.getElementById('btn-theme').addEventListener('click', () => {
+  const cur = document.documentElement.getAttribute('data-theme');
+  document.documentElement.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+});
+document.getElementById('btn-sync').addEventListener('click', async e => {
+  if (DEMO) return;
+  e.target.textContent = 'Syncing…';
+  await fetch('/api/sync', { method: 'POST' });
+  state.sessions = await apiGet('/api/sessions?limit=200');
+  await refreshList();
+  e.target.textContent = 'Synced ✓';
+  setTimeout(() => e.target.textContent = 'Sync', 1400);
+});
+document.getElementById('btn-close-modal').addEventListener('click', () => {
+  document.getElementById('handoff-modal').classList.remove('open');
+});
+document.getElementById('handoff-modal').addEventListener('click', e => {
+  if (e.target.id === 'handoff-modal') e.target.classList.remove('open');
+});
+document.getElementById('ho-fmt').addEventListener('change', refreshHandoff);
+document.getElementById('ho-budget').addEventListener('input', refreshHandoff);
+document.getElementById('btn-copy-handoff').addEventListener('click', async e => {
+  await navigator.clipboard.writeText(document.getElementById('handoff-text').textContent);
+  e.target.textContent = 'Copied ✓';
+  setTimeout(() => e.target.textContent = 'Copy to Clipboard', 1600);
+});
+
+document.addEventListener('keydown', e => {
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (e.key === '/' && !inInput) {
+    e.preventDefault();
+    document.getElementById('global-search').focus();
+    return;
+  }
+  if (e.key === 'Escape') {
+    document.getElementById('handoff-modal').classList.remove('open');
+    if (inInput) document.activeElement.blur();
+    return;
+  }
+  if (inInput) return;
+  if (e.key === 't') {
+    document.getElementById('btn-theme').click();
+  } else if (e.key === 'h') {
+    openHandoffModal();
+  } else if (e.key === 'e') {
+    downloadReplayHtml();
+  } else if (e.key === 'j' || e.key === 'k') {
+    const items = Array.from(document.querySelectorAll('.s-item'));
+    if (!items.length) return;
+    const idx = items.findIndex(n => n.dataset.id === state.selectedId);
+    const next = e.key === 'j' ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+    items[next].click();
+    items[next].scrollIntoView({ block: 'nearest' });
+  }
+});
+
+boot();
+</script>
+</body>
+</html>

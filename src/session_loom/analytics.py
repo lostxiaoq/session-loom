@@ -1,0 +1,143 @@
+"""Cross-agent token, cache efficiency, project hotspot, and activity analytics."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from typing import Any
+
+from .models import TokenUsage
+from .store import SessionStore
+
+
+def compute_analytics(store: SessionStore, *, agent: str | None = None) -> dict[str, Any]:
+    """Compute cross-agent analytics across all indexed sessions."""
+    where = "WHERE agent = ?" if agent else ""
+    params = (agent,) if agent else ()
+    rows = store._conn.execute(f"SELECT * FROM sessions {where}", params).fetchall()
+
+    total_usage = TokenUsage()
+    total_cost = 0.0
+    total_turns = 0
+    total_tools = 0
+    total_errors = 0
+
+    by_agent: dict[str, dict[str, Any]] = {}
+    by_project: dict[str, dict[str, Any]] = {}
+    by_model: dict[str, dict[str, Any]] = {}
+    by_day: dict[str, dict[str, Any]] = {}
+    file_edits: Counter[str] = Counter()
+
+    for r in rows:
+        u = TokenUsage(
+            input_tokens=r["input_tokens"],
+            output_tokens=r["output_tokens"],
+            cache_read_tokens=r["cache_read_tokens"],
+            cache_write_tokens=r["cache_write_tokens"],
+            reasoning_tokens=r["reasoning_tokens"],
+        )
+        cost = float(r["estimated_cost_usd"] or 0.0)
+        total_usage.add(u)
+        total_cost += cost
+        total_turns += int(r["turn_count"])
+        total_tools += int(r["tool_call_count"])
+        total_errors += int(r["error_count"])
+
+        # By agent
+        ag = r["agent"]
+        ag_slot = by_agent.setdefault(
+            ag,
+            {
+                "agent": ag,
+                "sessions": 0,
+                "turns": 0,
+                "tool_calls": 0,
+                "total_tokens": 0,
+                "cache_read_tokens": 0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        ag_slot["sessions"] += 1
+        ag_slot["turns"] += int(r["turn_count"])
+        ag_slot["tool_calls"] += int(r["tool_call_count"])
+        ag_slot["total_tokens"] += u.total_tokens
+        ag_slot["cache_read_tokens"] += u.cache_read_tokens
+        ag_slot["estimated_cost_usd"] = round(ag_slot["estimated_cost_usd"] + cost, 4)
+
+        # By project
+        proj = r["project"] or "(unknown)"
+        p_slot = by_project.setdefault(
+            proj,
+            {
+                "project": proj,
+                "sessions": 0,
+                "agents": set(),
+                "total_tokens": 0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        p_slot["sessions"] += 1
+        p_slot["agents"].add(ag)
+        p_slot["total_tokens"] += u.total_tokens
+        p_slot["estimated_cost_usd"] = round(p_slot["estimated_cost_usd"] + cost, 4)
+
+        # By model
+        mdl = r["model"] or "(unknown)"
+        m_slot = by_model.setdefault(
+            mdl,
+            {
+                "model": mdl,
+                "sessions": 0,
+                "total_tokens": 0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        m_slot["sessions"] += 1
+        m_slot["total_tokens"] += u.total_tokens
+        m_slot["estimated_cost_usd"] = round(m_slot["estimated_cost_usd"] + cost, 4)
+
+        # By day (YYYY-MM-DD)
+        day = (r["updated_at"] or "")[:10]
+        if len(day) == 10 and day[4] == "-":
+            d_slot = by_day.setdefault(
+                day,
+                {
+                    "day": day,
+                    "sessions": 0,
+                    "total_tokens": 0,
+                    "estimated_cost_usd": 0.0,
+                },
+            )
+            d_slot["sessions"] += 1
+            d_slot["total_tokens"] += u.total_tokens
+            d_slot["estimated_cost_usd"] = round(d_slot["estimated_cost_usd"] + cost, 4)
+
+        for f in json.loads(r["files_edited_json"] or "[]"):
+            if isinstance(f, str) and f:
+                file_edits[f] += 1
+
+    projects_list = [
+        {**v, "agents": sorted(v["agents"])}
+        for v in sorted(by_project.values(), key=lambda x: (-x["sessions"], -x["total_tokens"]))
+    ][:15]
+    models_list = sorted(
+        by_model.values(), key=lambda x: (-x["estimated_cost_usd"], -x["sessions"])
+    )[:12]
+    agents_list = sorted(by_agent.values(), key=lambda x: (-x["sessions"], -x["total_tokens"]))
+    days_list = sorted(by_day.values(), key=lambda x: x["day"])[-30:]
+
+    return {
+        "total_sessions": len(rows),
+        "total_turns": total_turns,
+        "total_tool_calls": total_tools,
+        "total_errors": total_errors,
+        "usage": total_usage.to_dict(),
+        "estimated_cost_usd": round(total_cost, 4),
+        "by_agent": agents_list,
+        "by_project": projects_list,
+        "by_model": models_list,
+        "by_day": days_list,
+        "top_edited_files": [
+            {"file": path, "sessions": cnt} for path, cnt in file_edits.most_common(12)
+        ],
+    }

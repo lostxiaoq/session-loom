@@ -1,0 +1,303 @@
+"""Command-line interface for session-loom."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from . import __version__
+from .analytics import compute_analytics
+from .exporter import export_standalone_html
+from .handoff import generate_handoff
+from .mcp_server import McpServer
+from .parsers import SUPPORTED_AGENTS
+from .redactor import redact_str
+from .store import SessionStore
+from .web import serve_ui
+
+
+def _fmt_tokens(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}K"
+    return str(n)
+
+
+def _ensure_indexed(store: SessionStore, *, no_sync: bool = False) -> None:
+    if not no_sync:
+        store.sync()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="session-loom",
+        description=(
+            "Search, visually replay, analyze, and hand off local AI coding sessions across "
+            "Claude Code, Codex, Gemini CLI, Antigravity, Pi, Hermes, and OpenCode."
+        ),
+    )
+    p.add_argument("--version", action="version", version=f"session-loom {__version__}")
+    p.add_argument("--db", type=Path, default=None, help="Path to SQLite index database.")
+    p.add_argument("--no-sync", action="store_true", help="Skip automatic incremental sync.")
+
+    sub = p.add_subparsers(dest="command", required=True)
+
+    # sync
+    sp_sync = sub.add_parser("sync", help="Scan and incrementally index local coding agent sessions.")
+    sp_sync.add_argument("--force", action="store_true", help="Re-parse all discovered files.")
+    sp_sync.add_argument(
+        "--agent",
+        action="append",
+        choices=SUPPORTED_AGENTS,
+        help="Limit indexing to specific agent(s).",
+    )
+    sp_sync.add_argument("--json", action="store_true", help="Output JSON.")
+
+    # list
+    sp_list = sub.add_parser("list", help="List recent indexed coding sessions.")
+    sp_list.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_list.add_argument("--project", default=None)
+    sp_list.add_argument("--limit", type=int, default=20)
+    sp_list.add_argument("--json", action="store_true")
+
+    # search
+    sp_search = sub.add_parser("search", help="Full-text search (FTS5 + CJK) across all sessions.")
+    sp_search.add_argument("query", help="Search query.")
+    sp_search.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_search.add_argument("--project", default=None)
+    sp_search.add_argument("--limit", type=int, default=15)
+    sp_search.add_argument("--json", action="store_true")
+
+    # show
+    sp_show = sub.add_parser("show", help="Display a session timeline in the terminal.")
+    sp_show.add_argument("session_id", help="Session ID or unique prefix.")
+    sp_show.add_argument("--max-turns", type=int, default=30)
+    sp_show.add_argument("--no-redact", action="store_true")
+    sp_show.add_argument("--json", action="store_true")
+
+    # handoff
+    sp_ho = sub.add_parser("handoff", help="Generate a token-budgeted cross-agent handoff brief.")
+    sp_ho.add_argument(
+        "session_id",
+        nargs="?",
+        default=None,
+        help="Session ID/prefix (omit with --latest to use most recent session).",
+    )
+    sp_ho.add_argument("--latest", action="store_true", help="Use most recently updated session.")
+    sp_ho.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_ho.add_argument("--project", default=None)
+    sp_ho.add_argument("--budget", type=int, default=1800, help="Target token budget.")
+    sp_ho.add_argument("--format", choices=("markdown", "xml", "json"), default="markdown")
+    sp_ho.add_argument("--no-redact", action="store_true")
+    sp_ho.add_argument("-o", "--output", type=Path, default=None)
+
+    # export
+    sp_exp = sub.add_parser("export", help="Export a self-contained redacted HTML replay.")
+    sp_exp.add_argument("session_id", help="Session ID or prefix.")
+    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html file path.")
+    sp_exp.add_argument("--no-redact", action="store_true")
+
+    # stats
+    sp_stats = sub.add_parser("stats", help="Show cross-agent token, cache, and cost analytics.")
+    sp_stats.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_stats.add_argument("--json", action="store_true")
+
+    # ui
+    sp_ui = sub.add_parser("ui", help="Launch the local interactive Web UI.")
+    sp_ui.add_argument("--host", default="127.0.0.1")
+    sp_ui.add_argument("--port", type=int, default=4318)
+    sp_ui.add_argument("--no-open", action="store_true", help="Do not open browser automatically.")
+
+    # mcp
+    sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
+
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    with SessionStore(args.db) as store:
+        if args.command == "sync":
+            report = store.sync(
+                agents=set(args.agent) if args.agent else None,
+                force=args.force,
+            )
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "scanned_sources": report.scanned_sources,
+                            "indexed_sessions": report.indexed_sessions,
+                            "skipped_unchanged": report.skipped_unchanged,
+                            "total_sessions": report.total_sessions,
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(
+                    f"Synced {report.indexed_sessions} session(s) "
+                    f"({report.skipped_unchanged} unchanged sources skipped; "
+                    f"{report.total_sessions} total indexed in {store.db_path})."
+                )
+            return 0
+
+        if args.command == "list":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            items = store.list_sessions(
+                agent=args.agent, project=args.project, limit=args.limit
+            )
+            if args.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+                return 0
+            if not items:
+                print("No sessions indexed. Run `session-loom sync` or check local agent paths.")
+                return 0
+            for s in items:
+                tok = _fmt_tokens(s["usage"]["total_tokens"])
+                dt = (s["updated_at"] or "")[:16].replace("T", " ")
+                print(
+                    f"[{s['agent']:11s}] {dt:16s} | {s['project'][:18]:18s} | "
+                    f"{s['turn_count']:3d}t {tok:>6s} | {s['id'][:22]:22s} | {s['title'][:58]}"
+                )
+            return 0
+
+        if args.command == "search":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            hits = store.search(
+                args.query, agent=args.agent, project=args.project, limit=args.limit
+            )
+            if args.json:
+                print(json.dumps([h.to_dict() for h in hits], indent=2, ensure_ascii=False))
+                return 0
+            if not hits:
+                print(f"No matches for: {args.query}")
+                return 0
+            for h in hits:
+                print(
+                    f"[{h.agent}] {h.session_id} (turn #{h.turn_index + 1}, {h.role}) — {h.title}"
+                )
+                print(f"  {redact_str(h.snippet)}")
+            return 0
+
+        if args.command == "show":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            sess = store.get_session(args.session_id)
+            if sess is None:
+                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(sess.to_dict(), indent=2, ensure_ascii=False))
+                return 0
+            clean = (lambda x: x) if args.no_redact else redact_str
+            print(f"{sess.id}  [{sess.agent}]  {clean(sess.title)}")
+            print(
+                f"Project: {sess.project}  Model: {sess.model or 'n/a'}  "
+                f"Turns: {sess.turn_count}  Tools: {sess.tool_call_count}  "
+                f"Tokens: {_fmt_tokens(sess.usage.total_tokens)}  "
+                f"Est. Cost: ${sess.estimated_cost_usd:.3f}"
+            )
+            print("-" * 78)
+            for t in sess.turns[: args.max_turns]:
+                print(f"\n#{t.index + 1} [{t.role.upper()}] {t.timestamp}")
+                if t.text:
+                    print(clean(t.text)[:1200])
+                for tc in t.tool_calls:
+                    flag = " [ERR]" if tc.is_error else ""
+                    print(f"  -> {tc.name}({clean(tc.arguments_preview)}){flag}")
+            return 0
+
+        if args.command == "handoff":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            sid = args.session_id
+            if not sid:
+                if not args.latest:
+                    print("Provide a session_id or pass --latest.", file=sys.stderr)
+                    return 2
+                recent = store.list_sessions(
+                    agent=args.agent, project=args.project, limit=1
+                )
+                if not recent:
+                    print("No matching sessions found.", file=sys.stderr)
+                    return 1
+                sid = recent[0]["id"]
+            sess = store.get_session(sid)
+            if sess is None:
+                print(f"Session not found: {sid}", file=sys.stderr)
+                return 1
+            brief = generate_handoff(
+                sess,
+                token_budget=args.budget,
+                fmt=args.format,
+                redact=not args.no_redact,
+            )
+            if args.output:
+                args.output.write_text(brief, encoding="utf-8")
+                print(f"Wrote handoff brief to {args.output}")
+            else:
+                print(brief)
+            return 0
+
+        if args.command == "export":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            sess = store.get_session(args.session_id)
+            if sess is None:
+                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                return 1
+            html_out = export_standalone_html(sess, redact=not args.no_redact)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(html_out, encoding="utf-8")
+            print(f"Exported standalone HTML replay to {args.output}")
+            return 0
+
+        if args.command == "stats":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            data = compute_analytics(store, agent=args.agent)
+            if args.json:
+                print(json.dumps(data, indent=2, ensure_ascii=False))
+                return 0
+            u = data["usage"]
+            print(f"Sessions: {data['total_sessions']}  Turns: {data['total_turns']}  Tools: {data['total_tool_calls']}")
+            print(
+                f"Tokens: {_fmt_tokens(u['total_tokens'])} "
+                f"(in {_fmt_tokens(u['input_tokens'])}, out {_fmt_tokens(u['output_tokens'])}, "
+                f"cache-read {_fmt_tokens(u['cache_read_tokens'])}, hit {u['cache_hit_ratio']*100:.1f}%)  "
+                f"Est. API Cost: ${data['estimated_cost_usd']:.2f}"
+            )
+            if data["by_agent"]:
+                print("\nBy Agent:")
+                for a in data["by_agent"]:
+                    print(
+                        f"  {a['agent']:12s}  {a['sessions']:4d} sessions  "
+                        f"{_fmt_tokens(a['total_tokens']):>8s} tok  ${a['estimated_cost_usd']:.2f}"
+                    )
+            if data["by_project"]:
+                print("\nTop Projects:")
+                for pr in data["by_project"][:8]:
+                    print(
+                        f"  {pr['project'][:24]:24s}  {pr['sessions']:3d} sessions  "
+                        f"({','.join(pr['agents'])})  ${pr['estimated_cost_usd']:.2f}"
+                    )
+            return 0
+
+        if args.command == "ui":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            serve_ui(store, host=args.host, port=args.port, open_browser=not args.no_open)
+            return 0
+
+        if args.command == "mcp":
+            server = McpServer(store, auto_sync=not args.no_sync)
+            server.serve_stdio()
+            return 0
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

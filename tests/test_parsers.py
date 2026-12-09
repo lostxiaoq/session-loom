@@ -1,0 +1,340 @@
+"""Tests for all 7 coding-agent parsers and auto-discovery."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from session_loom.parsers import discover_sources, parse_source
+from session_loom.parsers.claude import parse_claude_session
+from session_loom.parsers.codex import parse_codex_session
+from session_loom.parsers.others import (
+    parse_antigravity_session,
+    parse_gemini_cli_session,
+    parse_hermes_db,
+    parse_opencode_session,
+    parse_pi_session,
+)
+
+
+def _write_jsonl(path: Path, records: list[dict]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_parse_claude_session(tmp_path: Path) -> None:
+    f = _write_jsonl(
+        tmp_path / "-Users-dev-myapp" / "sess-001.jsonl",
+        [
+            {"type": "ai-title", "aiTitle": "Fix auth refresh race", "sessionId": "sess-001"},
+            {
+                "type": "user",
+                "sessionId": "sess-001",
+                "cwd": "/workspace/myapp",
+                "gitBranch": "fix/auth",
+                "timestamp": "2026-12-08T10:00:00Z",
+                "message": {"role": "user", "content": "Fix token refresh race condition."},
+            },
+            {
+                "type": "assistant",
+                "sessionId": "sess-001",
+                "timestamp": "2026-12-08T10:00:10Z",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-5",
+                    "usage": {
+                        "input_tokens": 1000,
+                        "output_tokens": 250,
+                        "cache_read_input_tokens": 4000,
+                        "cache_creation_input_tokens": 500,
+                    },
+                    "content": [
+                        {"type": "thinking", "thinking": "Check mutex lock around refresh."},
+                        {"type": "text", "text": "Editing auth.py now."},
+                        {
+                            "type": "tool_use",
+                            "id": "tu_1",
+                            "name": "Edit",
+                            "input": {"file_path": "src/auth.py"},
+                        },
+                        {
+                            "type": "tool_use",
+                            "id": "tu_2",
+                            "name": "Bash",
+                            "input": {"command": "pytest tests/test_auth.py"},
+                        },
+                    ],
+                },
+            },
+            {
+                "type": "user",
+                "sessionId": "sess-001",
+                "timestamp": "2026-12-08T10:00:15Z",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "tu_1", "content": "OK"},
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "tu_2",
+                            "content": "AssertionError: token expired",
+                            "is_error": True,
+                        },
+                    ],
+                },
+            },
+        ],
+    )
+    sess = parse_claude_session(f)
+    assert sess is not None
+    assert sess.id == "claude:sess-001"
+    assert sess.title == "Fix auth refresh race"
+    assert sess.project == "myapp"
+    assert sess.git_branch == "fix/auth"
+    assert sess.usage.total_tokens == 5750
+    assert sess.files_edited == ["src/auth.py"]
+    assert sess.commands_run == ["pytest tests/test_auth.py"]
+    assert sess.error_count == 1
+    assert sess.turns[1].thinking == "Check mutex lock around refresh."
+
+
+def test_parse_codex_session(tmp_path: Path) -> None:
+    f = _write_jsonl(
+        tmp_path / "2026" / "12" / "08" / "rollout-abc.jsonl",
+        [
+            {
+                "type": "session_meta",
+                "timestamp": "2026-12-08T11:00:00Z",
+                "payload": {"id": "codex-123", "cwd": "/workspace/billing"},
+            },
+            {
+                "type": "turn_context",
+                "timestamp": "2026-12-08T11:00:01Z",
+                "payload": {"cwd": "/workspace/billing", "model": "gpt-5-codex"},
+            },
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-08T11:00:02Z",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "Add retry cap in client.ts"}],
+                },
+            },
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-08T11:00:05Z",
+                "payload": {
+                    "type": "function_call",
+                    "call_id": "c1",
+                    "name": "exec_command",
+                    "arguments": json.dumps({"command": "bun test"}),
+                },
+            },
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-08T11:00:06Z",
+                "payload": {
+                    "type": "function_call_output",
+                    "call_id": "c1",
+                    "output": "12 pass, 0 fail",
+                },
+            },
+            {
+                "type": "response_item",
+                "timestamp": "2026-12-08T11:00:08Z",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Clamped Retry-After to 60s."}],
+                },
+            },
+            {
+                "type": "event_msg",
+                "timestamp": "2026-12-08T11:00:09Z",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {
+                            "input_tokens": 2000,
+                            "cached_input_tokens": 8000,
+                            "output_tokens": 500,
+                            "reasoning_output_tokens": 120,
+                        }
+                    },
+                },
+            },
+        ],
+    )
+    sess = parse_codex_session(f)
+    assert sess is not None
+    assert sess.id == "codex:codex-123"
+    assert sess.project == "billing"
+    assert sess.model == "gpt-5-codex"
+    assert sess.usage.cache_read_tokens == 8000
+    assert sess.commands_run == ["bun test"]
+    assert sess.turn_count == 2
+
+
+def test_parse_antigravity_gemini_pi_opencode_hermes(tmp_path: Path) -> None:
+    # Antigravity
+    agy_f = _write_jsonl(
+        tmp_path / "conv-42" / ".system_generated" / "logs" / "transcript.jsonl",
+        [
+            {"type": "USER_INPUT", "created_at": "2026-12-08T12:00:00Z", "content": "检查构建脚本"},
+            {
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-08T12:00:05Z",
+                "model": "gemini-3-pro",
+                "input_tokens": 1200,
+                "cache_read_tokens": 5000,
+                "output_tokens": 300,
+                "thinking": "Read Makefile",
+                "tool_calls": [{"name": "read_file", "args": {"Path": "/repo/Makefile"}}],
+            },
+            {"type": "GENERIC", "created_at": "2026-12-08T12:00:06Z", "content": "all: build test"},
+        ],
+    )
+    agy = parse_antigravity_session(agy_f)
+    assert agy is not None
+    assert agy.id == "antigravity:conv-42"
+    assert agy.files_read == ["/repo/Makefile"]
+    assert agy.usage.cache_read_tokens == 5000
+
+    # Gemini CLI
+    gem_f = _write_jsonl(
+        tmp_path / "chats" / "session-1.jsonl",
+        [
+            {"sessionId": "gem-1", "startTime": "2026-12-08T13:00:00Z"},
+            {"type": "user", "timestamp": "2026-12-08T13:00:01Z", "content": [{"text": "Explain FTS5"}]},
+            {
+                "type": "gemini",
+                "timestamp": "2026-12-08T13:00:04Z",
+                "model": "gemini-2.5-pro",
+                "content": "FTS5 uses an inverted index.",
+                "tokens": {"input": 500, "output": 120, "cached": 1000, "thoughts": 80},
+            },
+        ],
+    )
+    gem = parse_gemini_cli_session(gem_f)
+    assert gem is not None
+    assert gem.id == "gemini:gem-1"
+    assert gem.usage.total_tokens == 1620
+
+    # Pi
+    pi_f = _write_jsonl(
+        tmp_path / "sessions" / "p1.jsonl",
+        [
+            {"type": "session", "id": "pi-7", "cwd": "/repo/fastmcp", "timestamp": "2026-12-08T14:00:00Z"},
+            {"type": "session_info", "name": "Fix OpenAPI refs"},
+            {"type": "model_change", "modelId": "deepseek-r1"},
+            {
+                "type": "message",
+                "timestamp": "2026-12-08T14:00:02Z",
+                "message": {"role": "user", "content": [{"type": "text", "text": "Fix $ref chains"}]},
+            },
+            {
+                "type": "message",
+                "timestamp": "2026-12-08T14:00:05Z",
+                "message": {
+                    "role": "assistant",
+                    "model": "deepseek-r1",
+                    "usage": {"input": 600, "output": 200, "cacheRead": 1500, "cacheWrite": 0},
+                    "content": [
+                        {"type": "text", "text": "Done."},
+                        {"type": "toolCall", "id": "tc1", "name": "edit", "arguments": {"path": "src/routes.ts"}},
+                    ],
+                },
+            },
+            {
+                "type": "message",
+                "timestamp": "2026-12-08T14:00:06Z",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": "tc1",
+                    "content": [{"type": "text", "text": "Applied edit"}],
+                    "isError": False,
+                },
+            },
+        ],
+    )
+    pi = parse_pi_session(pi_f)
+    assert pi is not None
+    assert pi.id == "pi:pi-7"
+    assert pi.title == "Fix OpenAPI refs"
+    assert pi.files_edited == ["src/routes.ts"]
+
+    # OpenCode
+    oc_f = tmp_path / "opencode" / "ses_9.json"
+    oc_f.parent.mkdir(parents=True, exist_ok=True)
+    oc_f.write_text(
+        json.dumps(
+            {
+                "id": "ses_9",
+                "title": "Add healthz route",
+                "directory": "/repo/service",
+                "messages": [
+                    {"role": "user", "content": "Add /healthz", "timestamp": "2026-12-08T15:00:00Z"},
+                    {
+                        "role": "assistant",
+                        "content": "Added /healthz.",
+                        "modelID": "claude-sonnet-4-5",
+                        "tokens": {"input": 400, "output": 100, "cache": {"read": 800, "write": 0}},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    oc = parse_opencode_session(oc_f)
+    assert oc is not None
+    assert oc.id == "opencode:ses_9"
+    assert oc.usage.cache_read_tokens == 800
+
+    # Hermes SQLite
+    hdb = tmp_path / "state.db"
+    conn = sqlite3.connect(hdb)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, title TEXT, model TEXT, cwd TEXT, git_branch TEXT,
+            started_at TEXT, ended_at TEXT, input_tokens INT, output_tokens INT,
+            cache_read_tokens INT, cache_write_tokens INT, reasoning_tokens INT,
+            estimated_cost_usd REAL
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT,
+            content TEXT, tool_call_id TEXT, tool_calls TEXT, timestamp TEXT, reasoning TEXT
+        );
+        INSERT INTO sessions VALUES (
+            'h-1', 'Triage CI flake', 'glm-5', '/repo/ci', 'main',
+            '2026-12-08T16:00:00Z', '2026-12-08T16:05:00Z', 900, 300, 1200, 0, 50, 0.02
+        );
+        INSERT INTO messages (session_id, role, content, timestamp) VALUES
+            ('h-1', 'user', 'Check flaky CI shard', '2026-12-08T16:00:00Z'),
+            ('h-1', 'assistant', 'Found unseeded random port.', '2026-12-08T16:02:00Z');
+        """
+    )
+    conn.commit()
+    conn.close()
+    hermes_list = parse_hermes_db(hdb)
+    assert len(hermes_list) == 1
+    assert hermes_list[0].id == "hermes:h-1"
+    assert hermes_list[0].turn_count == 2
+
+
+def test_discover_sources_with_custom_home(tmp_path: Path) -> None:
+    _write_jsonl(
+        tmp_path / ".claude" / "projects" / "-repo" / "s1.jsonl",
+        [{"type": "user", "message": {"role": "user", "content": "hi"}}],
+    )
+    found = list(discover_sources(home=tmp_path))
+    assert len(found) == 1
+    assert found[0].agent == "claude"
+    parsed = parse_source(found[0])
+    assert len(parsed) == 1

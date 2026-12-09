@@ -1,0 +1,146 @@
+"""Local HTTP server backing `session-loom ui` (strictly localhost by default)."""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from .analytics import compute_analytics
+from .exporter import export_standalone_html, redact_session_payload
+from .handoff import generate_handoff
+from .redactor import redact_str
+from .store import SessionStore
+from .ui_template import render_app_html
+
+
+def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
+    app_html = render_app_html().encode("utf-8")
+
+    class LoomHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _send_json(self, payload: Any, status: int = 200) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_html(self, raw: bytes, *, filename: str | None = None) -> None:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            if filename:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
+
+            if path in ("/", "/index.html"):
+                self._send_html(app_html)
+                return
+
+            if path == "/api/stats":
+                agent = (qs.get("agent") or [None])[0]
+                self._send_json(compute_analytics(store, agent=agent))
+                return
+
+            if path == "/api/sessions":
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                limit = int((qs.get("limit") or ["100"])[0])
+                items = store.list_sessions(agent=agent, project=project, limit=min(limit, 500))
+                self._send_json(items)
+                return
+
+            if path == "/api/search":
+                q = (qs.get("q") or [""])[0]
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                limit = int((qs.get("limit") or ["30"])[0])
+                hits = store.search(q, agent=agent, project=project, limit=min(limit, 100))
+                self._send_json(
+                    [
+                        {**h.to_dict(), "snippet": redact_str(h.snippet, anonymize_home=True)}
+                        for h in hits
+                    ]
+                )
+                return
+
+            if path.startswith("/api/sessions/"):
+                tail = path[len("/api/sessions/") :]
+                parts = tail.split("/")
+                sid = urllib.parse.unquote(parts[0])
+                sess = store.get_session(sid)
+                if sess is None:
+                    self._send_json({"error": "Session not found"}, status=404)
+                    return
+
+                if len(parts) == 1:
+                    payload, _ = redact_session_payload(sess, redact=True)
+                    self._send_json(payload)
+                    return
+
+                action = parts[1]
+                if action == "handoff":
+                    fmt = (qs.get("format") or ["markdown"])[0]
+                    budget = int((qs.get("budget") or ["1800"])[0])
+                    brief = generate_handoff(sess, token_budget=budget, fmt=fmt, redact=True)
+                    self._send_json({"session_id": sess.id, "handoff": brief})
+                    return
+
+                if action == "export":
+                    html_str = export_standalone_html(sess, redact=True)
+                    safe_name = sess.id.replace(":", "_").replace("/", "_") + "-replay.html"
+                    self._send_html(html_str.encode("utf-8"), filename=safe_name)
+                    return
+
+            self._send_json({"error": "Not found"}, status=404)
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/sync":
+                report = store.sync()
+                self._send_json(
+                    {
+                        "scanned_sources": report.scanned_sources,
+                        "indexed_sessions": report.indexed_sessions,
+                        "skipped_unchanged": report.skipped_unchanged,
+                        "total_sessions": report.total_sessions,
+                    }
+                )
+                return
+            self._send_json({"error": "Not found"}, status=404)
+
+    return LoomHandler
+
+
+def serve_ui(
+    store: SessionStore,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 4318,
+    open_browser: bool = True,
+) -> None:
+    server = ThreadingHTTPServer((host, port), make_handler(store))
+    url = f"http://{host}:{server.server_address[1]}"
+    print(f"session-loom Web UI running at {url}  (Press Ctrl+C to stop)")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down session-loom UI.")
+    finally:
+        server.server_close()

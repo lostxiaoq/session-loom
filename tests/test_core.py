@@ -1,0 +1,185 @@
+"""End-to-end tests for redaction, FTS5+CJK search, handoff, export, MCP server, and Web UI API."""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from session_loom.analytics import compute_analytics
+from session_loom.demo_data import build_sample_sessions, generate_demo_html
+from session_loom.exporter import export_standalone_html
+from session_loom.handoff import generate_handoff
+from session_loom.mcp_server import McpServer
+from session_loom.redactor import redact_text
+from session_loom.store import SessionStore
+from session_loom.web import make_handler
+
+
+def test_secret_redactor_catches_common_credentials() -> None:
+    sample = (
+        "export OPENAI_API_KEY=sk-proj-1234567890abcdefghijklmnop\n"
+        "Anthropic: sk-ant-api03-SecretTokenValue1234567890\n"
+        "GitHub: ghp_1234567890abcdefghijklmnopqrstuvwx\n"
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0.sig1234567890\n"
+        "DB: https://admin:supersecret@db.internal:5432/app\n"
+    )
+    res = redact_text(sample, anonymize_home=False)
+    assert res.redactions >= 5
+    assert "sk-proj-" not in res.text
+    assert "sk-ant-" not in res.text
+    assert "ghp_" not in res.text
+    assert "supersecret" not in res.text
+    assert "[REDACTED:" in res.text
+
+
+def test_store_search_fts5_and_cjk_and_analytics(tmp_path: Path) -> None:
+    db = tmp_path / "loom.db"
+    with SessionStore(db) as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        # English FTS5 hit
+        en_hits = store.search("fencing-token")
+        assert len(en_hits) >= 1
+        assert any(h.agent in ("claude", "codex") for h in en_hits)
+
+        # CJK Chinese hit via fallback
+        zh_hits = store.search("两阶段")
+        assert len(zh_hits) == 1
+        assert zh_hits[0].agent == "gemini"
+        assert "[[两阶段]]" in zh_hits[0].snippet
+
+        # Prefix lookup
+        sess = store.get_session("a91f4c20")
+        assert sess is not None
+        assert sess.id.startswith("claude:a91f4c20")
+
+        # Analytics
+        stats = compute_analytics(store)
+        assert stats["total_sessions"] == 6
+        assert len(stats["by_agent"]) == 6
+        assert stats["usage"]["total_tokens"] > 0
+
+
+def test_handoff_formats_and_secret_redaction() -> None:
+    s1 = [s for s in build_sample_sessions() if s.agent == "claude"][0]
+
+    md = generate_handoff(s1, token_budget=1200, fmt="markdown", redact=True)
+    assert "# Cross-Agent Handoff Brief" in md
+    assert "src/locks/redis_lock.py" in md
+    assert "sk-ant-api03-DemoSecretKey" not in md
+    assert "[REDACTED:ANTHROPIC_KEY]" in md
+
+    xml = generate_handoff(s1, token_budget=1200, fmt="xml", redact=True)
+    assert "<session_handoff" in xml
+    assert "sk-ant-api03-DemoSecretKey" not in xml
+
+    js = json.loads(generate_handoff(s1, fmt="json", redact=True))
+    assert js["source_agent"] == "claude"
+    assert "src/locks/redis_lock.py" in js["files_edited"]
+
+
+def test_standalone_html_export_redacts_and_escapes_script_tags() -> None:
+    s1 = [s for s in build_sample_sessions() if s.agent == "claude"][0]
+    s1.turns[0].text += " </script><script>alert(1)</script>"
+    html_out = export_standalone_html(s1, redact=True)
+    assert "sk-ant-api03-DemoSecretKey" not in html_out
+    assert "[REDACTED:ANTHROPIC_KEY]" in html_out
+    assert "</script><script>alert(1)</script>" not in html_out
+
+
+def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
+    with SessionStore(tmp_path / "mcp.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        srv = McpServer(store, auto_sync=False)
+        init = srv.handle_request(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
+        )
+        assert init is not None and init["result"]["serverInfo"]["name"] == "session-loom"
+
+        listed = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        assert listed is not None
+        tool_names = {t["name"] for t in listed["result"]["tools"]}
+        assert {"search_sessions", "list_recent_sessions", "get_session_handoff", "get_session_trace", "get_usage_analytics"} <= tool_names
+
+        search_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "search_sessions", "arguments": {"query": "monotonic"}},
+            }
+        )
+        assert search_res is not None and not search_res["result"]["isError"]
+        data = json.loads(search_res["result"]["content"][0]["text"])
+        assert len(data["hits"]) >= 1
+
+        ho_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "get_session_handoff", "arguments": {"session_id": "a91f4c20"}},
+            }
+        )
+        assert ho_res is not None and not ho_res["result"]["isError"]
+        assert "[REDACTED:ANTHROPIC_KEY]" in ho_res["result"]["content"][0]["text"]
+
+
+def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
+    demo_out = generate_demo_html(tmp_path / "docs" / "index.html")
+    demo_html = demo_out.read_text(encoding="utf-8")
+    assert "loom-demo-bundle" in demo_html
+    assert "sk-ant-api03-DemoSecretKey" not in demo_html
+
+    with SessionStore(tmp_path / "web.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store))
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+                assert r.status == 200
+                assert b"session-loom" in r.read()
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/sessions", timeout=5) as r:
+                items = json.loads(r.read().decode("utf-8"))
+                assert len(items) == 6
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/search?q=Retry-After", timeout=5) as r:
+                hits = json.loads(r.read().decode("utf-8"))
+                assert len(hits) >= 1
+                assert all(h["agent"] == "opencode" for h in hits)
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/handoff?format=markdown",
+                timeout=5,
+            ) as r:
+                ho = json.loads(r.read().decode("utf-8"))
+                assert "[REDACTED:ANTHROPIC_KEY]" in ho["handoff"]
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/export",
+                timeout=5,
+            ) as r:
+                exported = r.read().decode("utf-8")
+                assert "session-loom replay" in exported
+                assert "sk-ant-api03-DemoSecretKey" not in exported
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/stats", timeout=5) as r:
+                stats = json.loads(r.read().decode("utf-8"))
+                assert stats["total_sessions"] == 6
+        finally:
+            server.shutdown()
+            server.server_close()
