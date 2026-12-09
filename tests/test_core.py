@@ -14,6 +14,7 @@ from session_loom.archive import (
     archive_sessions,
     audit_claude_retention,
 )
+from session_loom.card import generate_card_svg
 from session_loom.compare import compare_sessions, format_comparison_markdown
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
 from session_loom.diagnostics import diagnose_session
@@ -295,6 +296,27 @@ def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:
     assert res["grade"] in ("C", "D")
 
 
+def test_card_svg_generates_valid_xml_in_dark_and_light_and_redacts(tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    with SessionStore(tmp_path / "card.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        dark_svg = generate_card_svg(store, theme="dark", title="Team Wrap sk-ant-api03-Secret1234567890abcd")
+        light_svg = generate_card_svg(store, theme="light", days=365)
+
+        root_dark = ET.fromstring(dark_svg)
+        root_light = ET.fromstring(light_svg)
+        assert root_dark.attrib["viewBox"] == "0 0 1200 630"
+        assert root_light.attrib["viewBox"] == "0 0 1200 630"
+        assert "sk-ant-api03-Secret1234567890abcd" not in dark_svg
+        assert "[REDACTED:ANTHROPIC_KEY]" in dark_svg
+        assert "github.com/lostxiaoq/session-loom" in dark_svg
+        assert "payment-api" in dark_svg
+
+
 def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
     fake_home = tmp_path / "home"
     claude_dir = fake_home / ".claude" / "projects" / "demo-proj"
@@ -371,6 +393,12 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 doc = json.loads(r.read().decode("utf-8"))
                 assert len(doc["agents"]) == 10
                 assert "claude_retention" in doc
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/card.svg?theme=dark", timeout=5) as r:
+                assert r.headers.get_content_type() == "image/svg+xml"
+                svg_body = r.read().decode("utf-8")
+                assert svg_body.startswith("<svg ")
+                assert "viewBox=\"0 0 1200 630\"" in svg_body
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/compare?left=claude:a91f4c20-8e31-41b2&right=codex:019df41b-7c02-71a0",

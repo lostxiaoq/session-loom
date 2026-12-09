@@ -11,6 +11,7 @@ from typing import Any
 
 from .analytics import compute_analytics
 from .archive import archive_sessions, audit_claude_retention
+from .card import generate_card_svg
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
@@ -67,6 +68,21 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/doctor":
                 self._send_json(run_doctor(store))
+                return
+
+            if path == "/api/card.svg":
+                theme = (qs.get("theme") or ["dark"])[0]
+                title = (qs.get("title") or ["AI Coding Footprint"])[0]
+                days_raw = (qs.get("days") or [""])[0]
+                days = int(days_raw) if days_raw.isdigit() else None
+                svg = generate_card_svg(store, days=days, theme=theme, title=title)
+                data = svg.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                self.send_header("Content-Disposition", 'inline; filename="ai-coding-card.svg"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
 
             if path == "/api/blame":

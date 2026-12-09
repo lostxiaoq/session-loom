@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .analytics import compute_analytics
+from .card import generate_card_svg
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
 from .exporter import redact_session_payload
@@ -357,6 +358,8 @@ def generate_demo_html(output_path: Path) -> Path:
         distills = {p: distill_project_memory(store, p, fmt="markdown") for p in projects}
         all_files = sorted({f for s in samples for f in (s.files_edited + s.files_read)})
         blames = {f: blame_file(store, f) for f in all_files}
+        card_dark = generate_card_svg(store, theme="dark")
+        card_light = generate_card_svg(store, theme="light")
 
     redacted_sessions: list[dict[str, Any]] = []
     handoffs: dict[str, dict[str, str]] = {}
@@ -377,6 +380,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "handoffs": handoffs,
             "distills": distills,
             "blames": blames,
+            "card_svg": {"dark": card_dark, "light": card_light},
             "guard": {
                 "at_risk_default_30d": True,
                 "effective_days": 30,

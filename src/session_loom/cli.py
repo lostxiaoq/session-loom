@@ -11,6 +11,7 @@ from pathlib import Path
 from . import __version__
 from .analytics import compute_analytics
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
+from .card import generate_card_svg
 from .compare import compare_sessions, format_comparison_markdown
 from .diagnostics import diagnose_session
 from .distill import blame_file, distill_project_memory
@@ -187,6 +188,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ui.add_argument("--host", default="127.0.0.1")
     sp_ui.add_argument("--port", type=int, default=4318)
     sp_ui.add_argument("--no-open", action="store_true", help="Do not open browser automatically.")
+
+    # card
+    sp_card = sub.add_parser(
+        "card",
+        help="Generate a shareable 1200x630 'AI Coding Footprint' SVG developer stats card (auto-redacted).",
+    )
+    sp_card.add_argument("-o", "--output", default="ai-coding-card.svg", help="Output SVG path (use '-' for stdout).")
+    sp_card.add_argument("--days", type=int, default=None, help="Limit stats to the last N days (default: all time).")
+    sp_card.add_argument("--theme", choices=["dark", "light"], default="dark")
+    sp_card.add_argument("--title", default="AI Coding Footprint", help="Card heading title.")
 
     # doctor
     sp_doc = sub.add_parser(
@@ -534,6 +545,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "ui":
             _ensure_indexed(store, no_sync=args.no_sync)
             serve_ui(store, host=args.host, port=args.port, open_browser=not args.no_open)
+            return 0
+
+        if args.command == "card":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            svg = generate_card_svg(store, days=args.days, theme=args.theme, title=args.title)
+            if args.output == "-":
+                print(svg)
+            else:
+                out = Path(args.output)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(svg, encoding="utf-8")
+                print(f"Wrote shareable SVG card to {out} ({len(svg):,} bytes)")
             return 0
 
         if args.command == "doctor":

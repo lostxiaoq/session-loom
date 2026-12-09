@@ -862,7 +862,45 @@ async function renderAnalytics() {{
             <span class="bar-val">${{f.sessions}} sess</span>
           </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}}
       </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">Shareable AI Coding Footprint Card (SVG)</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="btn-card-theme">Switch Card Theme</button>
+          <button class="btn primary" id="btn-card-dl">Download SVG</button>
+        </div>
+      </div>
+      <div id="card-preview" style="border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--bg)"></div>
     </div>`;
+
+  let cardTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  async function renderCardPreview() {{
+    const box = document.getElementById('card-preview');
+    if (!box) return;
+    let svgText = '';
+    if (DEMO && DEMO.card_svg) {{
+      svgText = DEMO.card_svg[cardTheme] || DEMO.card_svg.dark || '';
+    }} else {{
+      svgText = await fetch(`/api/card.svg?theme=${{cardTheme}}`).then(r => r.text());
+    }}
+    box.innerHTML = svgText.replace('<svg ', '<svg style="display:block;width:100%;height:auto" ');
+    box.dataset.svg = svgText;
+  }}
+  renderCardPreview();
+  document.getElementById('btn-card-theme').addEventListener('click', () => {{
+    cardTheme = cardTheme === 'dark' ? 'light' : 'dark';
+    renderCardPreview();
+  }});
+  document.getElementById('btn-card-dl').addEventListener('click', () => {{
+    const svgText = document.getElementById('card-preview')?.dataset.svg || '';
+    if (!svgText) return;
+    const blob = new Blob([svgText], {{ type: 'image/svg+xml' }});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ai-coding-footprint-${{cardTheme}}.svg`;
+    a.click();
+  }});
 
   pane.querySelectorAll('[data-distill-proj]').forEach(el => el.addEventListener('click', () => {{
     openDistillModal(el.dataset.distillProj);

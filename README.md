@@ -29,6 +29,10 @@
    - `session-loom distill --project payment-api` extracts hotspot files, verified build/test commands, recurring failed commands/pitfalls, and an engineering log across all agents — ready to drop into `AGENTS.md`.
 5. **Catch hidden token waste**:
    - `session-loom diagnose <id>` grades any session (`A`–`D`) and flags command retry loops, file thrashing, error bursts, low prompt-cache hit ratios, and context spikes.
+6. **Generate a shareable "AI Coding Footprint" SVG Card**:
+   - `session-loom card -o ai-coding-card.svg` renders a crisp 1200×630 dark/light SVG card with your multi-agent breakdown, prompt-cache hit rate, 20-week activity heatmap, and top projects — ready for GitHub READMEs, X, or team retros (100% local, auto-redacted).
+
+![session-loom shareable AI Coding Footprint SVG card](docs/sample-card.svg)
 
 <details>
 <summary>View Cross-Agent Workspace Analytics & 30-Day Purge Shield screenshot</summary>
@@ -78,13 +82,20 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom watch 
 
 # 11. Run environment diagnostics across all 10 agent paths, index DB, vault & retention shield
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom doctor
+
+# 12. Generate a shareable 1200x630 'AI Coding Footprint' SVG card (dark or light theme)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom card -o ai-coding-card.svg
 ```
 
-Or install globally (also registers the short `sloom` alias):
+Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
 
 ```bash
+# With uv
 uv tool install git+https://github.com/lostxiaoq/session-loom.git
 sloom ui
+
+# Or 1-line installer (auto-detects uv / pipx / python3 venv)
+curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install.sh | sh
 ```
 
 ---
