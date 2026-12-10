@@ -1,0 +1,48 @@
+# session-loom
+
+> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, cross-agent file blame, git-native PR Why notes, AGENTS.md distiller, daily standup digest, shareable SVG card & 11-tool stdio MCP server across 12 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
+
+- Repository: https://github.com/lostxiaoq/session-loom
+- Interactive Browser Demo (zero install): https://lostxiaoq.github.io/session-loom/
+- License: MIT
+
+## Supported Local AI Coding Agents (12)
+- Claude Code (`~/.claude/projects/*/*.jsonl`)
+- OpenAI Codex CLI (`~/.codex/sessions/**/*.jsonl`)
+- Cursor (`Cursor/User/{global,workspace}Storage/**/state.vscdb`, read-only)
+- GitHub Copilot (VS Code Chat `chatSessions/*.json` & Copilot CLI `~/.copilot/session-state/*.jsonl`)
+- Antigravity (`~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl`)
+- Gemini CLI (`~/.gemini/tmp/**/chats/session-*.{jsonl,json}`)
+- Cline / Roo Code (`saoudrizwan.claude-dev/tasks/*/api_conversation_history.json`)
+- Continue.dev (`~/.continue/sessions/*.json`)
+- OpenCode (`~/.local/share/opencode/storage/session/**/*.json`)
+- Aider (`.aider.chat.history.md`)
+- Pi Coding Agent (`~/.pi/**/sessions/**/*.jsonl`)
+- Hermes Agent (`~/.hermes/state.db`, read-only SQLite)
+
+## Quick Commands
+- `session-loom guard --fix && session-loom archive`: Prevent Claude Code 30-day silent deletion & snapshot all sessions to permanent vault.
+- `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with live search, compare diff, analytics & SVG card.
+- `session-loom blame <file>`: List every session across all 12 agents that edited or read a file, with original prompt and outcome.
+- `session-loom pr-notes` (alias `why`): Generate an auto-redacted GitHub PR "AI Engineering Context & Why" section from current `git diff`.
+- `session-loom distill --project <name>`: Deterministically generate `AGENTS.md` / `CLAUDE.md` project memory (zero LLM API cost).
+- `session-loom digest --days 1 --format slack` (alias `standup`): Daily standup or weekly engineering digest grouped by project.
+- `session-loom handoff --latest --budget 1800`: Token-budgeted, 16-pattern auto-redacted cross-agent handoff brief (Markdown/XML/JSON).
+- `session-loom resume <id> --into codex --copy` (alias `teleport`): Native resume or cross-agent teleportation.
+- `session-loom diff <left> <right>` & `session-loom diagnose <id>`: Side-by-side comparison & Friction Radar (Grade A–D).
+- `session-loom card -o ai-coding-card.svg`: Shareable 1200x630 dark/light "AI Coding Footprint" SVG developer stats card.
+- `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 11-tool stdio MCP server.
+- `session-loom doctor`: Environment self-diagnostics across all 12 agent paths, index DB, vault & retention shield.
+
+## MCP Server Tools (11)
+- `search_sessions(query, agent?, project?, limit?)`
+- `list_recent_sessions(agent?, project?, limit?)`
+- `blame_file(file, limit?)`
+- `generate_pr_notes(files?, branch?, project?, collapsible?)`
+- `get_work_digest(days?, project?, format?)`
+- `distill_project_memory(project, max_sessions?)`
+- `compare_sessions(left_id, right_id)`
+- `get_session_handoff(session_id, token_budget?)`
+- `get_session_trace(session_id, max_turns?)`
+- `diagnose_session(session_id)`
+- `get_usage_analytics(agent?)`

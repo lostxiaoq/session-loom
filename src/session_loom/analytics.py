@@ -6,7 +6,9 @@ import json
 from collections import Counter
 from typing import Any
 
+from .diagnostics import diagnose_session
 from .models import TokenUsage
+from .redactor import redact_str
 from .store import SessionStore
 
 
@@ -141,3 +143,48 @@ def compute_analytics(store: SessionStore, *, agent: str | None = None) -> dict[
             {"file": path, "sessions": cnt} for path, cnt in file_edits.most_common(12)
         ],
     }
+
+
+def compute_waste_leaderboard(
+    store: SessionStore,
+    *,
+    agent: str | None = None,
+    limit: int = 8,
+    scan_limit: int = 120,
+) -> list[dict[str, Any]]:
+    """Rank recent sessions by friction waste & cost so developers spot token burn fast."""
+    where = "WHERE agent = ?" if agent else ""
+    params: list[Any] = [agent] if agent else []
+    params.append(scan_limit)
+    rows = store._conn.execute(
+        f"SELECT id FROM sessions {where} ORDER BY estimated_cost_usd DESC, error_count DESC LIMIT ?",
+        tuple(params),
+    ).fetchall()
+
+    ranked: list[dict[str, Any]] = []
+    for r in rows:
+        sess = store.get_session(str(r["id"]))
+        if sess is None:
+            continue
+        diag = diagnose_session(sess)
+        findings = diag.get("findings") or []
+        top_finding = findings[0]["title"] if findings else "Clean run"
+        ranked.append(
+            {
+                "id": sess.id,
+                "agent": sess.agent,
+                "project": sess.project,
+                "title": redact_str(sess.title),
+                "grade": diag["grade"],
+                "score": int(diag["score"]),
+                "finding_count": len(findings),
+                "top_finding": top_finding,
+                "total_tokens": sess.usage.total_tokens,
+                "cache_hit_ratio": round(sess.usage.cache_hit_ratio, 4),
+                "estimated_cost_usd": round(sess.estimated_cost_usd, 4),
+            }
+        )
+
+    # Prioritize sessions with actual friction findings, then lowest score, then highest cost
+    ranked.sort(key=lambda x: (0 if x["finding_count"] > 0 else 1, x["score"], -x["estimated_cost_usd"]))
+    return ranked[:limit]

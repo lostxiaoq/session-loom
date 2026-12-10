@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
-from .analytics import compute_analytics
+from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
 from .card import generate_card_svg
 from .compare import compare_sessions, format_comparison_markdown
@@ -137,6 +137,11 @@ def build_parser() -> argparse.ArgumentParser:
     # stats
     sp_stats = sub.add_parser("stats", help="Show cross-agent token, cache, and cost analytics.")
     sp_stats.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_stats.add_argument(
+        "--waste",
+        action="store_true",
+        help="Show top friction & token-burn sessions ranked by Friction Radar score and cost.",
+    )
     sp_stats.add_argument("--json", action="store_true")
 
     # diagnose
@@ -482,6 +487,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "stats":
             _ensure_indexed(store, no_sync=args.no_sync)
             data = compute_analytics(store, agent=args.agent)
+            if args.waste:
+                waste = compute_waste_leaderboard(store, agent=args.agent, limit=8)
+                data["waste_leaderboard"] = waste
             if args.json:
                 print(json.dumps(data, indent=2, ensure_ascii=False))
                 return 0
@@ -506,6 +514,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(
                         f"  {pr['project'][:24]:24s}  {pr['sessions']:3d} sessions  "
                         f"({','.join(pr['agents'])})  ${pr['estimated_cost_usd']:.2f}"
+                    )
+            if args.waste and data.get("waste_leaderboard"):
+                print("\nFriction & Token-Burn Hotspots:")
+                for item in data["waste_leaderboard"]:
+                    print(
+                        f"  [{item['grade']} {item['score']:3d}] {item['agent']:11s} "
+                        f"${item['estimated_cost_usd']:6.2f}  {item['top_finding']:30s}  "
+                        f"{item['title'][:42]}"
                     )
             return 0
 

@@ -8,7 +8,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from session_loom.analytics import compute_analytics
+from session_loom.analytics import compute_analytics, compute_waste_leaderboard
 from session_loom.archive import (
     apply_claude_retention_fix,
     archive_sessions,
@@ -73,11 +73,15 @@ def test_store_search_fts5_and_cjk_and_analytics(tmp_path: Path) -> None:
         assert sess is not None
         assert sess.id.startswith("claude:a91f4c20")
 
-        # Analytics
+        # Analytics & Waste Leaderboard
         stats = compute_analytics(store)
         assert stats["total_sessions"] == 6
         assert len(stats["by_agent"]) == 6
         assert stats["usage"]["total_tokens"] > 0
+
+        waste = compute_waste_leaderboard(store, limit=5)
+        assert len(waste) == 5
+        assert all("grade" in w and "estimated_cost_usd" in w for w in waste)
 
 
 def test_handoff_formats_and_secret_redaction() -> None:
@@ -486,6 +490,11 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/stats", timeout=5) as r:
                 stats = json.loads(r.read().decode("utf-8"))
                 assert stats["total_sessions"] == 6
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/waste?limit=3", timeout=5) as r:
+                waste = json.loads(r.read().decode("utf-8"))
+                assert len(waste) == 3
+                assert "grade" in waste[0]
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/doctor", timeout=5) as r:
                 doc = json.loads(r.read().decode("utf-8"))

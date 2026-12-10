@@ -9,7 +9,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .analytics import compute_analytics
+from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import archive_sessions, audit_claude_retention
 from .card import generate_card_svg
 from .compare import compare_sessions
@@ -61,6 +61,12 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
             if path == "/api/stats":
                 agent = (qs.get("agent") or [None])[0]
                 self._send_json(compute_analytics(store, agent=agent))
+                return
+
+            if path == "/api/waste":
+                agent = (qs.get("agent") or [None])[0]
+                limit = int((qs.get("limit") or ["8"])[0])
+                self._send_json(compute_waste_leaderboard(store, agent=agent, limit=min(limit, 50)))
                 return
 
             if path == "/api/guard":
