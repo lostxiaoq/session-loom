@@ -289,7 +289,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 }}
 
 /* Analytics Dashboard */
-.analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }}
+.analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; margin-top: 14px; }}
 .card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }}
 .card h3 {{ margin: 0 0 10px; font-size: 12.5px; font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }}
 .bar-row {{
@@ -355,7 +355,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <span class="demo-badge" id="mode-badge" style="display:none">Live Demo</span>
     </div>
     <div class="search-wrap">
-      <input id="global-search" type="search" placeholder="Search across 10 agents, files, errors, or CJK keywords…" autocomplete="off" />
+      <input id="global-search" type="search" placeholder="Search across 12 agents, files, errors, or CJK keywords…" autocomplete="off" />
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
@@ -846,7 +846,7 @@ async function renderAnalytics() {{
   pane.innerHTML = `
     <div class="detail-head">
       <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
-      <div class="detail-sub">Unified local telemetry across 10 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
+      <div class="detail-sub">Unified local telemetry across 12 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
       <div class="kpi-grid">
         <div class="kpi"><div class="k">Sessions</div><div class="v">${{data.total_sessions}}</div></div>
         <div class="kpi"><div class="k">Total Turns</div><div class="v">${{fmtTok(data.total_turns)}}</div></div>
