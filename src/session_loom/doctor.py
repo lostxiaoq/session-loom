@@ -1,4 +1,4 @@
-"""Environment self-diagnostics (`session-loom doctor`) across all 10 coding agents."""
+"""Environment self-diagnostics (`session-loom doctor`) across all 14 coding agents."""
 
 from __future__ import annotations
 
@@ -13,13 +13,22 @@ from .parsers import SUPPORTED_AGENTS, default_agent_roots, discover_sources
 from .store import SessionStore
 
 
+def _fmt_bytes(size: int) -> str:
+    val = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB"):
+        if val < 1024.0 or unit == "GB":
+            return f"{int(val)} B" if unit == "B" else f"{val:.1f} {unit}"
+        val /= 1024.0
+    return f"{val:.1f} GB"
+
+
 def run_doctor(
     store: SessionStore,
     *,
     home: Path | None = None,
     vault_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Inspect all 10 supported agent paths, index DB health, vault count, and retention risk."""
+    """Inspect all 14 supported agent paths, index DB health, vault count, and retention risk."""
     roots = default_agent_roots(home)
     discovered_by_agent: dict[str, int] = {a: 0 for a in SUPPORTED_AGENTS}
     for src in discover_sources(home=home):
@@ -67,7 +76,7 @@ def format_doctor_text(report: dict[str, Any]) -> str:
 
     lines = [
         f"session-loom doctor  v{report['version']}  (Python {report['python']} on {report['platform']})",
-        f"Index DB: {short(report['db_path'])} ({report['db_size_bytes'] / 1024:.1f} KB)",
+        f"Index DB: {short(report['db_path'])} ({_fmt_bytes(report['db_size_bytes'])})",
         f"Vault:    {short(report['vault_dir'])} ({report['vault_archived_count']} archived session(s))",
         "",
         "Detected Coding Agents:",

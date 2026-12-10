@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="session-loom",
         description=(
             "Search, visually replay, analyze, and hand off local AI coding sessions across "
-            "Claude Code, Codex, Gemini CLI, Antigravity, Pi, Hermes, and OpenCode."
+            "all 14 local AI coding agents."
         ),
     )
     p.add_argument("--version", action="version", version=f"session-loom {__version__}")
@@ -298,6 +298,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
+
+    # Allow global --db / --no-sync flags after any subcommand too (e.g. `session-loom stats --no-sync`).
+    seen_subparsers: set[int] = set()
+    for sp in sub.choices.values():
+        if id(sp) in seen_subparsers:
+            continue
+        seen_subparsers.add(id(sp))
+        sp.add_argument(
+            "--db",
+            type=Path,
+            default=argparse.SUPPRESS,
+            help="Path to SQLite index database.",
+        )
+        sp.add_argument(
+            "--no-sync",
+            action="store_true",
+            default=argparse.SUPPRESS,
+            help="Skip automatic incremental sync.",
+        )
 
     return p
 

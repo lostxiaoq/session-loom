@@ -22,12 +22,18 @@ _TAG_STRIP_RE = re.compile(
 )
 _BOILERPLATE_PREFIXES = (
     "the following is a <system_message>",
+    "the following is the codex agent history",
     "the current local time is:",
     "# agents.md instructions",
+    "agents.md instructions",
+    "background (from the session that started",
+    "files mentioned by the user:",
+    "this session is being continued from a previous conversation",
     "<environment_context>",
     "<permissions instructions>",
     "<turn_aborted>",
 )
+_SCHEDULED_TASK_RE = re.compile(r'<scheduled-task\b[^>]*\bname="([^"]+)"[^>]*>', re.IGNORECASE)
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _READ_TOOLS = {
@@ -115,6 +121,9 @@ def preview_text(text: str, limit: int = 320) -> str:
 def derive_title(raw: str, fallback: str = "Untitled session") -> str:
     if not raw:
         return fallback
+    m_sched = _SCHEDULED_TASK_RE.search(raw)
+    if m_sched:
+        return preview_text(f"Scheduled task: {m_sched.group(1).strip()}", 96)
     stripped_blocks = _WRAPPER_BLOCK_RE.sub(" ", raw)
     cleaned = _TAG_STRIP_RE.sub(" ", stripped_blocks)
     for line in cleaned.splitlines():

@@ -117,8 +117,8 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     doc = json.loads(capsys.readouterr().out)
     assert len(doc["agents"]) == 14
 
-    # stats --since
-    assert main([*base, "stats", "--since", "2026-12-09T00:00:00Z", "--json"]) == 0
+    # stats --since (also verifying --db / --no-sync work AFTER the subcommand!)
+    assert main(["stats", "--since", "2026-12-09T00:00:00Z", "--json", "--db", str(db), "--no-sync"]) == 0
     recent_st = json.loads(capsys.readouterr().out)
     assert recent_st["total_sessions"] == 2
 

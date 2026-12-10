@@ -553,3 +553,21 @@ def test_discover_and_parse_roo_and_kilo_code(tmp_path: Path) -> None:
     assert by_agent["kilo"].id == "kilo:kilo-task-7"
     assert by_agent["roo"].files_edited == ["src/webhooks/verify.py"]
     assert by_agent["kilo"].turn_count == 2
+
+
+def test_derive_title_strips_real_world_boilerplate_and_scheduled_task_paths() -> None:
+    from session_loom.parsers.common import derive_title
+
+    sched = '<scheduled-task name="nightly-audit" file="/Users/alice/.claude/scheduled-tasks/nightly-audit/SKILL.md">run</scheduled-task>'
+    title_sched = derive_title(sched)
+    assert title_sched == "Scheduled task: nightly-audit"
+    assert "/Users/alice" not in title_sched
+
+    bg = "Background (from the session that started this one):\nFix PostgreSQL connection leak in worker pool"
+    assert derive_title(bg) == "Fix PostgreSQL connection leak in worker pool"
+
+    agents_md = "# AGENTS.md instructions for /repo\nRefactor cache invalidation"
+    assert derive_title(agents_md) == "Refactor cache invalidation"
+
+    files_preamble = "Files mentioned by the user:\nImplement OAuth PKCE flow"
+    assert derive_title(files_preamble) == "Implement OAuth PKCE flow"

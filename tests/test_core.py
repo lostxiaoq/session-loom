@@ -436,6 +436,8 @@ def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
         assert rep["version"]
         assert "claude" in rep["detected_agents"]
         assert len(rep["agents"]) == 14
+        rep_mb = {**rep, "db_size_bytes": 195 * 1024 * 1024}
+        assert "(195.0 MB)" in format_doctor_text(rep_mb)
         assert rep["db_size_bytes"] > 0
         assert rep["claude_retention"]["at_risk_default_30d"] is True
 
