@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .analytics import compute_analytics
+from .analytics import compute_analytics, compute_waste_leaderboard
 from .card import generate_card_svg
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -355,6 +355,7 @@ def generate_demo_html(output_path: Path) -> Path:
             store.upsert_session(s)
         store._conn.commit()
         stats = compute_analytics(store)
+        waste = compute_waste_leaderboard(store, limit=6)
         projects = sorted({s.project for s in samples if s.project})
         distills = {p: distill_project_memory(store, p, fmt="markdown") for p in projects}
         all_files = sorted({f for s in samples for f in (s.files_edited + s.files_read)})
@@ -383,6 +384,7 @@ def generate_demo_html(output_path: Path) -> Path:
         demo_bundle={
             "sessions": redacted_sessions,
             "stats": stats,
+            "waste": waste,
             "handoffs": handoffs,
             "distills": distills,
             "blames": blames,

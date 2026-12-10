@@ -198,6 +198,21 @@ def derive_project(cwd: str, fallback: str = "") -> str:
     return fallback
 
 
+def _unquote_scalar(value: str) -> str:
+    """Decode JSON-double-encoded or outer-quoted scalar strings (e.g. '\"/path/to/file.py\"')."""
+    s = value.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            decoded = json.loads(s)
+            if isinstance(decoded, str):
+                return decoded.strip()
+        except json.JSONDecodeError:
+            pass
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        return s[1:-1].strip()
+    return s
+
+
 def classify_tool(name: str, args: dict[str, Any] | None = None) -> tuple[str, str, str]:
     """Return (kind, file_path, command) for a tool invocation."""
     low = (name or "").lower().strip()
@@ -218,14 +233,14 @@ def classify_tool(name: str, args: dict[str, Any] | None = None) -> tuple[str, s
     ):
         v = args.get(k)
         if isinstance(v, str) and v.strip():
-            file_path = v.strip()
+            file_path = _unquote_scalar(v)
             break
 
     command = ""
     for k in ("command", "CommandLine", "cmd", "script"):
         v = args.get(k)
         if isinstance(v, str) and v.strip():
-            command = v.strip()
+            command = _unquote_scalar(v)
             break
 
     # Extract target path from apply_patch payloads if present.

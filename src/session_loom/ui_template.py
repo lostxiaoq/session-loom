@@ -528,6 +528,7 @@ async function apiGet(path) {{
 function demoApi(path) {{
   const u = new URL(path, 'http://local');
   if (u.pathname === '/api/stats') return DEMO.stats;
+  if (u.pathname === '/api/waste') return DEMO.waste || [];
   if (u.pathname === '/api/guard') return DEMO.guard;
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
@@ -819,7 +820,11 @@ function renderSessionDetail() {{
 async function renderAnalytics() {{
   state.view = 'analytics';
   document.getElementById('btn-stats').classList.add('active');
-  const [data, guard] = await Promise.all([apiGet('/api/stats'), apiGet('/api/guard')]);
+  const [data, guard, waste] = await Promise.all([
+    apiGet('/api/stats'),
+    apiGet('/api/guard'),
+    apiGet('/api/waste?limit=6'),
+  ]);
   state.stats = data;
   state.guard = guard;
   const pane = document.getElementById('main-pane');
@@ -879,6 +884,15 @@ async function renderAnalytics() {{
             <div class="bar-track"><div class="bar-fill" style="width:${{(f.sessions/maxFile*100).toFixed(1)}}%;background:var(--ok)"></div></div>
             <span class="bar-val">${{f.sessions}} sess</span>
           </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}}
+      </div>
+      <div class="card">
+        <h3>Friction &amp; Cost Hotspots (Click to Inspect)</h3>
+        ${{(waste||[]).slice(0, 6).map(w => `
+          <div class="bar-row clickable" data-jump-sess="${{esc(w.id)}}" title="${{esc(w.top_finding)}}">
+            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong style="color:${{w.grade==='A'?'var(--ok)':w.grade==='B'?'var(--accent)':'var(--warn)'}}">[${{esc(w.grade)}}]</strong> ${{esc(w.title.slice(0, 32))}}</span>
+            <span style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(w.top_finding)}}</span>
+            <span class="bar-val">$${{(w.estimated_cost_usd||0).toFixed(2)}}</span>
+          </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}}
       </div>
     </div>
     <div class="card" style="margin-top:16px">
@@ -958,6 +972,9 @@ async function renderAnalytics() {{
   }}));
   pane.querySelectorAll('[data-blame-file]').forEach(el => el.addEventListener('click', () => {{
     openBlameModal(el.dataset.blameFile);
+  }}));
+  pane.querySelectorAll('[data-jump-sess]').forEach(el => el.addEventListener('click', () => {{
+    selectSession(el.dataset.jumpSess);
   }}));
   const archBtn = document.getElementById('btn-archive-now');
   if (archBtn) {{

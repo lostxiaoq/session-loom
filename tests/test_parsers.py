@@ -203,7 +203,10 @@ def test_parse_antigravity_gemini_pi_opencode_hermes(tmp_path: Path) -> None:
                 "cache_read_tokens": 5000,
                 "output_tokens": 300,
                 "thinking": "Read Makefile",
-                "tool_calls": [{"name": "read_file", "args": {"Path": "/repo/Makefile"}}],
+                "tool_calls": [
+                    {"name": "read_file", "args": {"Path": '"/repo/Makefile"'}},
+                    {"name": "run_command", "args": {"CommandLine": '"pytest -q"'}},
+                ],
             },
             {"type": "GENERIC", "created_at": "2026-12-08T12:00:06Z", "content": "all: build test"},
         ],
@@ -212,6 +215,7 @@ def test_parse_antigravity_gemini_pi_opencode_hermes(tmp_path: Path) -> None:
     assert agy is not None
     assert agy.id == "antigravity:conv-42"
     assert agy.files_read == ["/repo/Makefile"]
+    assert agy.commands_run == ["pytest -q"]
     assert agy.usage.cache_read_tokens == 5000
 
     # Gemini CLI
