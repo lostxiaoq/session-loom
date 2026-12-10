@@ -178,8 +178,17 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 .chip .dot {{ width: 7px; height: 7px; border-radius: 50%; }}
 .chip.active {{ border-color: var(--accent); color: var(--text); background: var(--accent-soft); }}
 .list-meta {{
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 12px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border);
+}}
+.filter-controls {{ display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }}
+.filter-ctrl {{
+  background: var(--bg-2); color: var(--text-2); border: 1px solid var(--border);
+  border-radius: 5px; font-size: 11px; padding: 2px 6px; font-family: var(--mono); cursor: pointer;
+}}
+.filter-ctrl:hover {{ border-color: var(--border-strong); color: var(--text); }}
+.filter-ctrl.err-active {{
+  border-color: rgba(239,68,68,0.65); color: var(--err); background: rgba(239,68,68,0.12); font-weight: 700;
 }}
 .session-list {{ flex: 1; overflow-y: auto; padding: 6px; }}
 .s-item {{
@@ -231,6 +240,8 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 }}
 .chart-head {{ display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-bottom: 6px; }}
 .chart-svg {{ width: 100%; height: 68px; display: block; }}
+.wf-bar {{ cursor: pointer; transition: opacity .12s; }}
+.wf-bar:hover rect {{ opacity: 1 !important; filter: brightness(1.18); }}
 
 /* Filter bar inside detail */
 .detail-bar {{ display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }}
@@ -262,6 +273,13 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 .turn.assistant {{ border-left: 3px solid var(--ok); }}
 .turn.highlighted {{ box-shadow: 0 0 0 2px var(--warn); }}
 .turn-head {{ display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; font-family: var(--mono); }}
+.turn-meta {{ display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+.turn-copy {{
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 5px; font-size: 10.5px; padding: 1px 7px; font-family: var(--mono);
+  cursor: pointer; transition: border-color .12s, color .12s;
+}}
+.turn-copy:hover {{ border-color: var(--accent); color: var(--text); }}
 .turn-role {{ font-weight: 700; text-transform: uppercase; color: var(--text); letter-spacing: .04em; }}
 .turn-body {{ margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; color: var(--text); }}
 details.think {{
@@ -382,12 +400,21 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <div class="agent-chips" id="agent-chips"></div>
       <div class="list-meta">
         <span id="list-count">Loading…</span>
-        <select id="sort-select" title="Sort sessions" style="background:var(--bg-2);color:var(--text-2);border:1px solid var(--border);border-radius:5px;font-size:11px;padding:1px 6px;font-family:var(--mono)">
-          <option value="recent">Recent</option>
-          <option value="cost">Highest Cost</option>
-          <option value="tokens">Most Tokens</option>
-          <option value="errors">Most Errors</option>
-        </select>
+        <div class="filter-controls">
+          <button type="button" id="btn-errors-only" class="filter-ctrl" title="Show only sessions with tool errors (f)">Errors</button>
+          <select id="since-select" class="filter-ctrl" title="Filter by time window">
+            <option value="">All time</option>
+            <option value="24h">24h</option>
+            <option value="7d">7d</option>
+            <option value="30d">30d</option>
+          </select>
+          <select id="sort-select" class="filter-ctrl" title="Sort sessions">
+            <option value="recent">Recent</option>
+            <option value="cost">Highest Cost</option>
+            <option value="tokens">Most Tokens</option>
+            <option value="errors">Most Errors</option>
+          </select>
+        </div>
       </div>
       <div class="session-list" id="session-list"></div>
     </aside>
@@ -491,6 +518,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>c</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Session Diff / Compare</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>d</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open AGENTS.md Project Memory Distiller</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>e</strong></td><td style="padding:7px 6px;color:var(--text-2)">Export redacted standalone HTML replay</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>f</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle Errors-only session filter</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>t</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle Dark Carbon / Warm Paper theme</td></tr>
           <tr><td style="padding:7px 6px"><strong>? / Esc</strong></td><td style="padding:7px 6px;color:var(--text-2)">Show this help / close active modal</td></tr>
         </tbody>
@@ -531,6 +559,8 @@ const state = {{
   stats: null,
   guard: null,
   agentFilter: '',
+  sinceFilter: '',
+  errorsOnly: false,
   sortBy: 'recent',
   query: '',
   selectedId: null,
@@ -602,16 +632,22 @@ function demoApi(path) {{
   }}
   if (u.pathname === '/api/sessions') {{
     const ag = u.searchParams.get('agent') || '';
+    const since = u.searchParams.get('since') || '';
+    const hasErr = ['1', 'true', 'yes'].includes(u.searchParams.get('has_errors') || '');
+    const cutoff = demoSinceCutoff(since);
     return DEMO.sessions
-      .filter(s => !ag || s.agent === ag)
+      .filter(s => (!ag || s.agent === ag) && (!hasErr || (s.error_count || 0) > 0) && (!cutoff || String(s.updated_at || '') >= cutoff))
       .map(({{turns, commands_run, ...summary}}) => summary);
   }}
   if (u.pathname === '/api/search') {{
     const q = (u.searchParams.get('q') || '').trim().toLowerCase();
     const ag = u.searchParams.get('agent') || '';
+    const since = u.searchParams.get('since') || '';
+    const cutoff = demoSinceCutoff(since);
     const hits = [];
     for (const s of DEMO.sessions) {{
       if (ag && s.agent !== ag) continue;
+      if (cutoff && String(s.updated_at || '') < cutoff) continue;
       for (const t of s.turns) {{
         const blob = [t.text, ...(t.tool_calls||[]).map(c => c.name+' '+c.arguments_preview+' '+c.output_preview)].join(' ');
         const idx = blob.toLowerCase().indexOf(q);
@@ -646,6 +682,16 @@ function demoApi(path) {{
     return sess;
   }}
   throw new Error('Unknown demo path: ' + path);
+}}
+
+function demoSinceCutoff(since) {{
+  if (!since || !DEMO || !DEMO.sessions || !DEMO.sessions.length) return '';
+  const m = String(since).trim().toLowerCase().match(/^(\\d+)([hdw])$/);
+  if (!m) return since;
+  const mult = m[2] === 'h' ? 3600e3 : m[2] === 'd' ? 86400e3 : 7 * 86400e3;
+  const maxMs = Math.max(...DEMO.sessions.map(s => Date.parse(s.updated_at || '') || 0));
+  if (!maxMs) return '';
+  return new Date(maxMs - Number(m[1]) * mult).toISOString();
 }}
 
 function renderChips() {{
@@ -684,7 +730,7 @@ function renderList() {{
       </div>`).join('');
   }} else {{
     const visible = state.sessions
-      .filter(s => !state.agentFilter || s.agent === state.agentFilter)
+      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.errorsOnly || (s.error_count || 0) > 0))
       .slice()
       .sort((a, b) => {{
         if (state.sortBy === 'cost') return (b.estimated_cost_usd || 0) - (a.estimated_cost_usd || 0);
@@ -735,8 +781,8 @@ function renderTokenWaterfall(turns) {{
     const hTot = Math.max(2, (p.total / maxVal) * 58);
     const hCache = Math.max(0, (p.cached / maxVal) * 58);
     return `
-      <g>
-        <title>Turn #${{p.idx+1}}: ${{fmtTok(p.total)}} tok (${{fmtTok(p.cached)}} cache read)</title>
+      <g class="wf-bar" data-wf-turn="${{p.idx}}">
+        <title>Turn #${{p.idx+1}}: ${{fmtTok(p.total)}} tok (${{fmtTok(p.cached)}} cache read) — click to jump</title>
         <rect x="${{x.toFixed(1)}}" y="${{(62 - hTot).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hTot.toFixed(1)}}" rx="2" fill="var(--accent)" opacity="0.85" />
         ${{hCache > 0 ? `<rect x="${{x.toFixed(1)}}" y="${{(62 - hCache).toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{hCache.toFixed(1)}}" rx="2" fill="var(--ok)" opacity="0.9" />` : ''}}
       </g>`;
@@ -744,7 +790,7 @@ function renderTokenWaterfall(turns) {{
   return `
     <div class="chart-card">
       <div class="chart-head">
-        <span>Turn-by-Turn Token & Cache Waterfall (Peak: ${{fmtTok(maxVal)}})</span>
+        <span>Turn-by-Turn Token & Cache Waterfall (Peak: ${{fmtTok(maxVal)}} · click bar to jump)</span>
         <span><span style="color:var(--accent)">■</span> Total &nbsp;<span style="color:var(--ok)">■</span> Cache Read</span>
       </div>
       <svg class="chart-svg" viewBox="0 0 ${{w}} 66" preserveAspectRatio="none">${{bars}}</svg>
@@ -788,7 +834,10 @@ function renderSessionDetail() {{
       <article class="turn ${{esc(t.role)}} ${{hl}}" id="turn-${{t.index}}">
         <div class="turn-head">
           <span class="turn-role">#${{t.index + 1}} · ${{esc(t.role)}}</span>
-          <span>${{[t.model, tokStr, fmtDate(t.timestamp)].filter(Boolean).map(esc).join(' · ')}}</span>
+          <span class="turn-meta">
+            <span>${{[t.model, tokStr, fmtDate(t.timestamp)].filter(Boolean).map(esc).join(' · ')}}</span>
+            <button type="button" class="turn-copy" data-copy-turn="${{t.index}}" title="Copy turn as clean Markdown">Copy</button>
+          </span>
         </div>
         ${{t.text ? `<pre class="turn-body">${{esc(t.text)}}</pre>` : ''}}
         ${{thinkHtml}}
@@ -844,6 +893,28 @@ function renderSessionDetail() {{
   }}));
   pane.querySelectorAll('[data-blame]').forEach(b => b.addEventListener('click', () => {{
     openBlameModal(b.dataset.blame);
+  }}));
+  pane.querySelectorAll('[data-wf-turn]').forEach(g => g.addEventListener('click', () => {{
+    const idx = Number(g.dataset.wfTurn);
+    state.highlightTurn = idx;
+    if (!document.getElementById('turn-' + idx)) {{
+      state.turnFilter = 'all';
+    }}
+    renderSessionDetail();
+  }}));
+  pane.querySelectorAll('[data-copy-turn]').forEach(btn => btn.addEventListener('click', async () => {{
+    const idx = Number(btn.dataset.copyTurn);
+    const t = (s.turns || []).find(x => x.index === idx);
+    if (!t) return;
+    const lines = [`### Turn #${{t.index + 1}} (${{t.role}})${{t.model ? ' · ' + t.model : ''}}`];
+    if (t.text) lines.push('', t.text);
+    for (const tc of (t.tool_calls || [])) {{
+      lines.push('', `- **${{tc.name}}**${{tc.is_error ? ' [ERROR]' : ''}}: \\`${{tc.arguments_preview || ''}}\\``);
+      if (tc.output_preview) lines.push('  ```text', '  ' + tc.output_preview, '  ```');
+    }}
+    await navigator.clipboard.writeText(lines.join('\\n'));
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy', 1400);
   }}));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
@@ -1189,11 +1260,19 @@ async function refreshCompare() {{
     </div>`;
 }}
 
+async function fetchSessions() {{
+  const params = new URLSearchParams({{ limit: '200', sort: state.sortBy }});
+  if (state.sinceFilter) params.set('since', state.sinceFilter);
+  if (state.errorsOnly) params.set('has_errors', '1');
+  state.sessions = await apiGet('/api/sessions?' + params.toString());
+}}
+
 async function refreshList() {{
   const q = state.query.trim();
   if (q) {{
     const params = new URLSearchParams({{ q }});
     if (state.agentFilter) params.set('agent', state.agentFilter);
+    if (state.sinceFilter) params.set('since', state.sinceFilter);
     state.hits = await apiGet('/api/search?' + params.toString());
   }} else {{
     state.hits = null;
@@ -1203,7 +1282,7 @@ async function refreshList() {{
 }}
 
 async function boot() {{
-  state.sessions = await apiGet('/api/sessions?limit=200');
+  await fetchSessions();
   renderChips();
   renderList();
   if (state.sessions.length) {{
@@ -1218,8 +1297,20 @@ document.getElementById('global-search').addEventListener('input', e => {{
   searchTimer = setTimeout(refreshList, 140);
 }});
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
-document.getElementById('sort-select').addEventListener('change', e => {{
+document.getElementById('btn-errors-only').addEventListener('click', async e => {{
+  state.errorsOnly = !state.errorsOnly;
+  e.target.classList.toggle('err-active', state.errorsOnly);
+  await fetchSessions();
+  await refreshList();
+}});
+document.getElementById('since-select').addEventListener('change', async e => {{
+  state.sinceFilter = e.target.value;
+  await fetchSessions();
+  await refreshList();
+}});
+document.getElementById('sort-select').addEventListener('change', async e => {{
   state.sortBy = e.target.value;
+  await fetchSessions();
   renderList();
 }});
 document.getElementById('btn-distill').addEventListener('click', () => openDistillModal());
@@ -1240,7 +1331,7 @@ document.getElementById('btn-live').addEventListener('click', e => {{
     liveTimer = setInterval(async () => {{
       const rep = await fetch('/api/sync', {{ method: 'POST' }}).then(x => x.json());
       if (rep.indexed_sessions > 0) {{
-        state.sessions = await apiGet('/api/sessions?limit=200');
+        await fetchSessions();
         await refreshList();
       }}
     }}, 5000);
@@ -1258,7 +1349,7 @@ document.getElementById('btn-sync').addEventListener('click', async e => {{
   e.target.disabled = true;
   e.target.textContent = 'Syncing…';
   await fetch('/api/sync', {{ method: 'POST' }});
-  state.sessions = await apiGet('/api/sessions?limit=200');
+  await fetchSessions();
   await refreshList();
   e.target.textContent = 'Synced ✓';
   e.target.disabled = false;
@@ -1315,6 +1406,7 @@ document.addEventListener('keydown', e => {{
   }}
   if (inInput) return;
   if (e.key === 't') document.getElementById('btn-theme').click();
+  else if (e.key === 'f') document.getElementById('btn-errors-only').click();
   else if (e.key === 'h') openHandoffModal();
   else if (e.key === 'd') openDistillModal();
   else if (e.key === 'c') openCompareModal();

@@ -147,8 +147,11 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 q = (qs.get("q") or [""])[0]
                 agent = (qs.get("agent") or [None])[0]
                 project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
                 limit = int((qs.get("limit") or ["30"])[0])
-                hits = store.search(q, agent=agent, project=project, limit=min(limit, 100))
+                hits = store.search(
+                    q, agent=agent, project=project, since=since, limit=min(limit, 100)
+                )
                 self._send_json(
                     [
                         {**h.to_dict(), "snippet": redact_str(h.snippet, anonymize_home=True)}

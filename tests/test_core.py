@@ -530,6 +530,36 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert md_out.startswith("---\n")
                 assert "sk-ant-api03-DemoSecretKey" not in md_out
                 assert "[REDACTED:ANTHROPIC_KEY]" in md_out
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions?has_errors=1&since=2026-12-08T00:00:00Z&sort=errors",
+                timeout=5,
+            ) as r:
+                err_sessions = json.loads(r.read().decode("utf-8"))
+                assert err_sessions
+                assert all(s["error_count"] > 0 for s in err_sessions)
+                assert all(s["updated_at"] >= "2026-12-08T00:00:00Z" for s in err_sessions)
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/search?q=redis&since=2026-12-07T00:00:00Z",
+                timeout=5,
+            ) as r:
+                hits_all = json.loads(r.read().decode("utf-8"))
+                assert hits_all
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/search?q=redis&since=2026-12-09T23:59:59Z",
+                timeout=5,
+            ) as r:
+                hits_none = json.loads(r.read().decode("utf-8"))
+                assert hits_none == []
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
+                html = r.read().decode("utf-8")
+                assert "btn-errors-only" in html
+                assert "since-select" in html
+                assert "wf-bar" in html
+                assert "data-copy-turn" in html
         finally:
             server.shutdown()
             server.server_close()
