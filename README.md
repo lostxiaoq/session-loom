@@ -187,6 +187,7 @@ Exposed MCP tools (11 total):
 | `d` | Open `AGENTS.md` Project Memory Distiller |
 | `e` | Download standalone redacted HTML replay |
 | `t` | Toggle dark carbon / warm paper theme |
+| `?` | Show interactive keyboard shortcuts cheat sheet |
 | `Esc` | Close modal / blur search |
 
 ---

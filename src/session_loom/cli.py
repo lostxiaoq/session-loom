@@ -13,6 +13,7 @@ from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
 from .card import generate_card_svg
 from .compare import compare_sessions, format_comparison_markdown
+from .completion import generate_completion
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
@@ -278,6 +279,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_dig.add_argument("--project", help="Optional project name substring filter.")
     sp_dig.add_argument("--format", choices=["markdown", "slack", "json"], default="markdown")
     sp_dig.add_argument("-o", "--output", help="Write digest to a file instead of stdout.")
+
+    # completion
+    sp_comp = sub.add_parser(
+        "completion",
+        help="Print shell tab-completion script for bash, zsh, or fish.",
+    )
+    sp_comp.add_argument("shell", choices=["bash", "zsh", "fish"])
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
@@ -735,6 +743,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Wrote digest ({dig['total_sessions']} sessions) to {out}")
             else:
                 print(out_text)
+            return 0
+
+        if args.command == "completion":
+            print(generate_completion(args.shell), end="")
             return 0
 
         if args.command == "mcp":

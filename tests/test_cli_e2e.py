@@ -111,3 +111,10 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "doctor", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert len(doc["agents"]) == 12
+
+    # completion (bash, zsh, fish)
+    for sh in ("bash", "zsh", "fish"):
+        assert main([*base, "completion", sh]) == 0
+        comp_out = capsys.readouterr().out
+        assert "session-loom" in comp_out
+        assert "pr-notes" in comp_out

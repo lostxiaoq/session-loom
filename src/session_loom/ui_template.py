@@ -469,6 +469,31 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   </div>
 </div>
 
+<!-- Keyboard Shortcuts Modal -->
+<div class="modal-backdrop" id="help-modal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-head">
+      <strong>Keyboard Shortcuts</strong>
+      <button class="btn" data-close="help-modal">Close</button>
+    </div>
+    <div class="modal-body">
+      <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px">
+        <tbody>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px;width:90px"><strong>/</strong></td><td style="padding:7px 6px;color:var(--text-2)">Focus global cross-agent search</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>j / k</strong></td><td style="padding:7px 6px;color:var(--text-2)">Next / previous session</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>h</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Handoff Brief</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>r</strong></td><td style="padding:7px 6px;color:var(--text-2)">Copy native Resume / Teleport command</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>c</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Session Diff / Compare</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>d</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open AGENTS.md Project Memory Distiller</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>e</strong></td><td style="padding:7px 6px;color:var(--text-2)">Export redacted standalone HTML replay</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>t</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle Dark Carbon / Warm Paper theme</td></tr>
+          <tr><td style="padding:7px 6px"><strong>? / Esc</strong></td><td style="padding:7px 6px;color:var(--text-2)">Show this help / close active modal</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 {embedded}
 <script>
 const AGENT_COLORS = {{
@@ -1276,6 +1301,7 @@ document.addEventListener('keydown', e => {{
   else if (e.key === 'd') openDistillModal();
   else if (e.key === 'c') openCompareModal();
   else if (e.key === 'r') copyResumeCommand();
+  else if (e.key === '?') document.getElementById('help-modal').classList.toggle('open');
   else if (e.key === 'e') downloadReplayHtml();
   else if (e.key === 'j' || e.key === 'k') {{
     const items = Array.from(document.querySelectorAll('.s-item'));
