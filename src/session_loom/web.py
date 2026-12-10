@@ -14,6 +14,7 @@ from .archive import archive_sessions, audit_claude_retention
 from .card import generate_card_svg
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
+from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .doctor import run_doctor
 from .exporter import export_markdown, export_standalone_html, redact_session_payload
@@ -68,6 +69,15 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/doctor":
                 self._send_json(run_doctor(store))
+                return
+
+            if path == "/api/digest":
+                days_raw = (qs.get("days") or ["7"])[0]
+                days = int(days_raw) if days_raw.isdigit() else 7
+                proj = (qs.get("project") or [None])[0]
+                fmt = (qs.get("format") or ["markdown"])[0]
+                dig = build_digest(store, days=days, project=proj)
+                self._send_json({**dig, "formatted": format_digest(dig, fmt=fmt)})
                 return
 
             if path == "/api/card.svg":

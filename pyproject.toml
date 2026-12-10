@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "session-loom"
-version = "0.8.0"
+version = "0.9.0"
 description = "Permanent local archive, 30-day purge shield, cross-agent search, git-why file blame, AGENTS.md distiller, visual replay & MCP server across 10 AI coding agents — zero dependencies."
 readme = "README.md"
 license = { text = "MIT" }

@@ -95,6 +95,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom setup-
 
 # 15. Native resume or cross-agent teleport a session (e.g. Claude -> Codex, with optional --copy / --exec)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom resume <session-id> --into codex --copy
+
+# 16. Daily standup or weekly engineering digest grouped by project (Markdown / Slack / JSON)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom digest --days 1 --format slack
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -149,11 +152,12 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (10 total):
+Exposed MCP tools (11 total):
 - `search_sessions(query, agent?, project?, limit?)` — FTS5 + CJK full-text search across all indexed agents
 - `list_recent_sessions(agent?, project?, limit?)` — recent sessions with models, tokens, and costs
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block
+- `get_work_digest(days?, project?, format?)` — deterministic daily standup or weekly engineering digest grouped by project
 - `distill_project_memory(project, max_sessions?)` — generate deterministic `AGENTS.md` project memory
 - `compare_sessions(left_id, right_id)` — side-by-side comparison of tokens, cache hit, cost, efficiency & file overlap
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
@@ -190,7 +194,7 @@ Exposed MCP tools (10 total):
 
 - **Zero runtime dependencies** — Python 3.10+ stdlib (`sqlite3` with FTS5, `http.server`, `json`, `re`, `dataclasses`).
 - **Incremental indexing** — fingerprints `(mtime, size)` per source file in `~/.cache/session-loom/index.db` (re-syncing hundreds of unchanged sessions takes `< 100ms`).
-- **MIT Licensed** — PRs for additional agent adapters and improvements are very welcome!
+- **MIT Licensed** — PRs for additional agent adapters and improvements are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) to add a new coding agent adapter in ~40 lines.
 
 ```bash
 git clone https://github.com/lostxiaoq/session-loom.git

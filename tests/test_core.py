@@ -18,6 +18,7 @@ from session_loom.card import generate_card_svg
 from session_loom.compare import compare_sessions, format_comparison_markdown
 from session_loom.demo_data import build_sample_sessions, generate_demo_html
 from session_loom.diagnostics import diagnose_session
+from session_loom.digest import build_digest, format_digest
 from session_loom.distill import blame_file, distill_project_memory
 from session_loom.doctor import format_doctor_text, run_doctor
 from session_loom.exporter import export_markdown, export_standalone_html
@@ -132,6 +133,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "distill_project_memory",
             "compare_sessions",
             "generate_pr_notes",
+            "get_work_digest",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -298,6 +300,24 @@ def test_diagnostics_detects_retry_loop_thrashing_and_low_cache() -> None:
     assert "ERROR_BURST" in codes
     assert "LOW_CACHE_HIT" in codes
     assert res["grade"] in ("C", "D")
+
+
+def test_work_digest_markdown_and_slack(tmp_path: Path) -> None:
+    with SessionStore(tmp_path / "dig.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        dig = build_digest(store, days=7)
+        assert dig["total_sessions"] == 6
+        assert any(p["project"] == "payment-api" for p in dig["projects"])
+
+        md = format_digest(dig, fmt="markdown")
+        assert "Engineering Digest (Last 7 Days)" in md
+        assert "payment-api" in md
+
+        slack = format_digest(dig, fmt="slack")
+        assert "*Engineering Digest (Last 7 Days)*" in slack
 
 
 def test_pr_notes_synthesizes_multi_agent_why_and_redacts(tmp_path: Path) -> None:
@@ -471,6 +491,11 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 doc = json.loads(r.read().decode("utf-8"))
                 assert len(doc["agents"]) == 12
                 assert "claude_retention" in doc
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/digest?days=7&format=markdown", timeout=5) as r:
+                dig = json.loads(r.read().decode("utf-8"))
+                assert dig["total_sessions"] == 6
+                assert "payment-api" in dig["formatted"]
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/card.svg?theme=dark", timeout=5) as r:
                 assert r.headers.get_content_type() == "image/svg+xml"

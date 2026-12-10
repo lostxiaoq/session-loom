@@ -10,6 +10,7 @@ from . import __version__
 from .analytics import compute_analytics
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
+from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
@@ -152,6 +153,18 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "branch": {"type": "string", "description": "Optional git branch name."},
                 "project": {"type": "string", "description": "Optional project name filter."},
                 "collapsible": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "get_work_digest",
+        "description": "Generate a deterministic daily standup or weekly engineering digest grouped by project across all 12 coding agents.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "default": 1, "minimum": 1, "maximum": 90},
+                "project": {"type": "string", "description": "Optional project name filter."},
+                "format": {"type": "string", "enum": ["markdown", "slack", "json"], "default": "markdown"},
             },
         },
     },
@@ -372,6 +385,14 @@ class McpServer:
                 collapsible=bool(args.get("collapsible", False)),
             )
             return res["markdown"]
+
+        if name == "get_work_digest":
+            dig = build_digest(
+                self.store,
+                days=int(args.get("days") or 1),
+                project=args.get("project") or None,
+            )
+            return format_digest(dig, fmt=str(args.get("format") or "markdown"))
 
         raise ValueError(f"Unknown tool: {name}")
 

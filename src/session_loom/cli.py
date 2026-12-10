@@ -14,6 +14,7 @@ from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_
 from .card import generate_card_svg
 from .compare import compare_sessions, format_comparison_markdown
 from .diagnostics import diagnose_session
+from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .doctor import format_doctor_text, run_doctor
 from .exporter import export_markdown, export_standalone_html
@@ -259,6 +260,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp_res.add_argument("--copy", action="store_true", help="Copy command (or brief for --into clipboard) to clipboard.")
     sp_res.add_argument("--exec", dest="execute", action="store_true", help="Launch the resume/teleport command immediately.")
     sp_res.add_argument("--json", action="store_true")
+
+    # digest (alias: standup)
+    sp_dig = sub.add_parser(
+        "digest",
+        aliases=["standup"],
+        help="Generate a deterministic daily standup or weekly engineering digest across all 12 coding agents.",
+    )
+    sp_dig.add_argument("--days", type=int, default=1, help="Number of days to summarize (default: 1 = last 24h).")
+    sp_dig.add_argument("--project", help="Optional project name substring filter.")
+    sp_dig.add_argument("--format", choices=["markdown", "slack", "json"], default="markdown")
+    sp_dig.add_argument("-o", "--output", help="Write digest to a file instead of stdout.")
 
     # mcp
     sub.add_parser("mcp", help="Run zero-config stdio MCP server for cross-agent session memory.")
@@ -692,6 +704,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 print(f"# Mode: {plan['mode']} ({plan['source_agent']} -> {plan['target_agent']})")
                 print(plan["command"])
+            return 0
+
+        if args.command in ("digest", "standup"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            dig = build_digest(store, days=args.days, project=args.project)
+            out_text = format_digest(dig, fmt=args.format)
+            if args.output:
+                out = Path(args.output)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(out_text, encoding="utf-8")
+                print(f"Wrote digest ({dig['total_sessions']} sessions) to {out}")
+            else:
+                print(out_text)
             return 0
 
         if args.command == "mcp":
