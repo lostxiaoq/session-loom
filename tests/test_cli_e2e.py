@@ -22,10 +22,15 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     _seed_db(db)
     base = ["--db", str(db), "--no-sync"]
 
-    # list --json
+    # list --json + --sort cost + --has-errors
     assert main([*base, "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
     assert len(listed) == 6
+
+    assert main([*base, "list", "--sort", "cost", "--has-errors", "--json"]) == 0
+    err_sorted = json.loads(capsys.readouterr().out)
+    assert len(err_sorted) >= 1
+    assert all(item["error_count"] > 0 for item in err_sorted)
 
     # search --json (English & CJK)
     assert main([*base, "search", "fencing-token", "--json"]) == 0

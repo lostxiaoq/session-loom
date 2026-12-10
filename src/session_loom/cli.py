@@ -74,6 +74,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp_list = sub.add_parser("list", help="List recent indexed coding sessions.")
     sp_list.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_list.add_argument("--project", default=None)
+    sp_list.add_argument("--sort", choices=["recent", "cost", "tokens", "errors"], default="recent")
+    sp_list.add_argument("--since", default=None, help="Filter sessions since date (YYYY-MM-DD) or window (e.g. 7d).")
+    sp_list.add_argument("--has-errors", action="store_true", help="Only show sessions with tool errors.")
     sp_list.add_argument("--limit", type=int, default=20)
     sp_list.add_argument("--json", action="store_true")
 
@@ -326,7 +329,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "list":
             _ensure_indexed(store, no_sync=args.no_sync)
             items = store.list_sessions(
-                agent=args.agent, project=args.project, limit=args.limit
+                agent=args.agent,
+                project=args.project,
+                sort_by=args.sort,
+                since=args.since,
+                has_errors=args.has_errors,
+                limit=args.limit,
             )
             if args.json:
                 print(json.dumps(items, indent=2, ensure_ascii=False))

@@ -362,7 +362,12 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
       <div class="agent-chips" id="agent-chips"></div>
       <div class="list-meta">
         <span id="list-count">Loading…</span>
-        <span style="font-family:var(--mono)">j/k · h · d · e</span>
+        <select id="sort-select" title="Sort sessions" style="background:var(--bg-2);color:var(--text-2);border:1px solid var(--border);border-radius:5px;font-size:11px;padding:1px 6px;font-family:var(--mono)">
+          <option value="recent">Recent</option>
+          <option value="cost">Highest Cost</option>
+          <option value="tokens">Most Tokens</option>
+          <option value="errors">Most Errors</option>
+        </select>
       </div>
       <div class="session-list" id="session-list"></div>
     </aside>
@@ -506,6 +511,7 @@ const state = {
   stats: null,
   guard: null,
   agentFilter: '',
+  sortBy: 'recent',
   query: '',
   selectedId: null,
   selectedSession: null,
@@ -657,7 +663,15 @@ function renderList() {
         <div class="hit-snippet">${highlightSnippet(h.snippet)}</div>
       </div>`).join('');
   } else {
-    const visible = state.sessions.filter(s => !state.agentFilter || s.agent === state.agentFilter);
+    const visible = state.sessions
+      .filter(s => !state.agentFilter || s.agent === state.agentFilter)
+      .slice()
+      .sort((a, b) => {
+        if (state.sortBy === 'cost') return (b.estimated_cost_usd || 0) - (a.estimated_cost_usd || 0);
+        if (state.sortBy === 'tokens') return ((b.usage?.total_tokens) || 0) - ((a.usage?.total_tokens) || 0);
+        if (state.sortBy === 'errors') return (b.error_count || 0) - (a.error_count || 0);
+        return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+      });
     countEl.textContent = `${visible.length} session(s)`;
     if (!visible.length) {
       listEl.innerHTML = '<div class="empty" style="padding:28px">No sessions found.</div>';
@@ -1184,6 +1198,10 @@ document.getElementById('global-search').addEventListener('input', e => {
   searchTimer = setTimeout(refreshList, 140);
 });
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
+document.getElementById('sort-select').addEventListener('change', e => {
+  state.sortBy = e.target.value;
+  renderList();
+});
 document.getElementById('btn-distill').addEventListener('click', () => openDistillModal());
 document.getElementById('btn-compare').addEventListener('click', openCompareModal);
 document.getElementById('cmp-left').addEventListener('change', refreshCompare);

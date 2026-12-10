@@ -128,8 +128,18 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
             if path == "/api/sessions":
                 agent = (qs.get("agent") or [None])[0]
                 project = (qs.get("project") or [None])[0]
+                sort_by = (qs.get("sort") or ["recent"])[0]
+                since = (qs.get("since") or [None])[0]
+                has_errors = (qs.get("has_errors") or ["0"])[0] in ("1", "true", "yes")
                 limit = int((qs.get("limit") or ["100"])[0])
-                items = store.list_sessions(agent=agent, project=project, limit=min(limit, 500))
+                items = store.list_sessions(
+                    agent=agent,
+                    project=project,
+                    sort_by=sort_by,
+                    since=since,
+                    has_errors=has_errors,
+                    limit=min(limit, 500),
+                )
                 self._send_json(items)
                 return
 

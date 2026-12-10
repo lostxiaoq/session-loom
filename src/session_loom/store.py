@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -326,6 +327,9 @@ class SessionStore:
         agent: str | None = None,
         project: str | None = None,
         query: str | None = None,
+        sort_by: str = "recent",
+        since: str | None = None,
+        has_errors: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
@@ -343,12 +347,30 @@ class SessionStore:
                 "(LOWER(title) LIKE ? OR LOWER(project) LIKE ? OR LOWER(cwd) LIKE ? OR LOWER(id) LIKE ?)"
             )
             params.extend([like, like, like, like])
+        if since:
+            s_val = since.strip().lower()
+            cutoff = s_val
+            m_days = re.fullmatch(r"(\d+)d", s_val)
+            if m_days:
+                cutoff = (dt.date.today() - dt.timedelta(days=int(m_days.group(1)))).isoformat()
+            clauses.append("substr(updated_at, 1, 10) >= ?")
+            params.append(cutoff[:10])
+        if has_errors:
+            clauses.append("error_count > 0")
+
+        order_map = {
+            "recent": "updated_at DESC, id DESC",
+            "cost": "estimated_cost_usd DESC, updated_at DESC",
+            "tokens": "(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens + reasoning_tokens) DESC, updated_at DESC",
+            "errors": "error_count DESC, updated_at DESC",
+        }
+        order_sql = order_map.get(sort_by, order_map["recent"])
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
             SELECT * FROM sessions
             {where}
-            ORDER BY updated_at DESC, id DESC
+            ORDER BY {order_sql}
             LIMIT ? OFFSET ?
         """
         params.extend([limit, offset])

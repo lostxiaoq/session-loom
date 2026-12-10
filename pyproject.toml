@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "session-loom"
-version = "1.2.0"
+version = "1.3.0"
 description = "git blame tells you WHO; session-loom tells you WHY — permanent local archive, 30-day Claude purge shield, cross-agent search, file blame, PR notes, AGENTS.md distiller, SVG card & MCP server across 12 AI coding agents — zero dependencies."
 readme = "README.md"
 license = { text = "MIT" }
