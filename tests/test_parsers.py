@@ -514,3 +514,42 @@ def test_parse_copilot_and_continue_sessions(tmp_path: Path) -> None:
     assert cont.id == "continue:cont-99"
     assert cont.project == "search-api"
     assert cont.turn_count == 2
+
+
+def test_discover_and_parse_roo_and_kilo_code(tmp_path: Path) -> None:
+    from session_loom.parsers import default_agent_roots, discover_sources, parse_source
+
+    roots = default_agent_roots(tmp_path)
+    sample_msgs = [
+        {"role": "user", "ts": 1765200000000, "content": "Harden webhook signature verification"},
+        {
+            "role": "assistant",
+            "ts": 1765200010000,
+            "content": [
+                {"type": "text", "text": "Switched to hmac.compare_digest."},
+                {
+                    "type": "tool_use",
+                    "id": "t1",
+                    "name": "write_to_file",
+                    "input": {"path": "src/webhooks/verify.py"},
+                },
+                {"type": "tool_result", "tool_use_id": "t1", "content": "ok"},
+            ],
+        },
+    ]
+
+    for agent_key, tid in (("roo", "roo-task-1"), ("kilo", "kilo-task-7")):
+        tdir = roots[agent_key] / tid
+        tdir.mkdir(parents=True)
+        (tdir / "api_conversation_history.json").write_text(
+            json.dumps(sample_msgs), encoding="utf-8"
+        )
+
+    sources = list(discover_sources(agents={"roo", "kilo"}, home=tmp_path))
+    assert {s.agent for s in sources} == {"roo", "kilo"}
+    parsed = [sess for src in sources for sess in parse_source(src)]
+    by_agent = {s.agent: s for s in parsed}
+    assert by_agent["roo"].id == "roo:roo-task-1"
+    assert by_agent["kilo"].id == "kilo:kilo-task-7"
+    assert by_agent["roo"].files_edited == ["src/webhooks/verify.py"]
+    assert by_agent["kilo"].turn_count == 2

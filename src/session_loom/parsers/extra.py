@@ -98,8 +98,8 @@ def parse_aider_history(path: Path) -> list[Session]:
     return sessions
 
 
-def parse_cline_task(task_dir: Path) -> Session | None:
-    """Parse a Cline / Roo Code task directory (`api_conversation_history.json`)."""
+def parse_cline_task(task_dir: Path, *, agent_name: str = "cline") -> Session | None:
+    """Parse a Cline / Roo Code / Kilo Code task directory (`api_conversation_history.json`)."""
     api_file = task_dir / "api_conversation_history.json"
     if not api_file.is_file():
         return None
@@ -167,8 +167,8 @@ def parse_cline_task(task_dir: Path) -> Session | None:
         return None
 
     session = Session(
-        id=f"cline:{task_dir.name}",
-        agent="cline",
+        id=f"{agent_name}:{task_dir.name}",
+        agent=agent_name,
         source_path=str(api_file),
         turns=turns,
     )

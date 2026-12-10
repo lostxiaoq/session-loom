@@ -353,7 +353,7 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
       <span class="demo-badge" id="mode-badge" style="display:none">Live Demo</span>
     </div>
     <div class="search-wrap">
-      <input id="global-search" type="search" placeholder="Search across 12 agents, files, errors, or CJK keywords…" autocomplete="off" />
+      <input id="global-search" type="search" placeholder="Search across 14 agents, files, errors, or CJK keywords…" autocomplete="off" />
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
@@ -517,6 +517,8 @@ const AGENT_COLORS = {
   antigravity: '#3b82f6',
   gemini: '#f59e0b',
   cline: '#14b8a6',
+  roo: '#f43f5e',
+  kilo: '#eab308',
   continue: '#8b5cf6',
   opencode: '#06b6d4',
   aider: '#eab308',
@@ -540,6 +542,7 @@ const state = {
   guard: null,
   agentFilter: '',
   sinceFilter: '',
+  analyticsSince: '',
   errorsOnly: false,
   sortBy: 'recent',
   query: '',
@@ -568,8 +571,50 @@ async function apiGet(path) {
 
 function demoApi(path) {
   const u = new URL(path, 'http://local');
-  if (u.pathname === '/api/stats') return DEMO.stats;
-  if (u.pathname === '/api/waste') return DEMO.waste || [];
+  if (u.pathname === '/api/stats') {
+    const since = u.searchParams.get('since') || '';
+    if (!since) return DEMO.stats;
+    const cutoff = demoSinceCutoff(since);
+    const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
+    const byAg = {}, byPr = {}, files = {};
+    let turns = 0, tools = 0, cost = 0, inT = 0, outT = 0, crT = 0, cwT = 0, rT = 0;
+    for (const s of rows) {
+      const us = s.usage || {};
+      turns += s.turn_count || 0;
+      tools += s.tool_call_count || 0;
+      cost += s.estimated_cost_usd || 0;
+      inT += us.input_tokens || 0;
+      outT += us.output_tokens || 0;
+      crT += us.cache_read_tokens || 0;
+      cwT += us.cache_write_tokens || 0;
+      rT += us.reasoning_tokens || 0;
+      const ag = byAg[s.agent] || (byAg[s.agent] = { agent: s.agent, sessions: 0, total_tokens: 0, estimated_cost_usd: 0 });
+      ag.sessions += 1; ag.total_tokens += us.total_tokens || 0; ag.estimated_cost_usd += s.estimated_cost_usd || 0;
+      const pr = byPr[s.project] || (byPr[s.project] = { project: s.project, sessions: 0, agents: [], total_tokens: 0, estimated_cost_usd: 0 });
+      pr.sessions += 1; if (!pr.agents.includes(s.agent)) pr.agents.push(s.agent); pr.total_tokens += us.total_tokens || 0; pr.estimated_cost_usd += s.estimated_cost_usd || 0;
+      for (const f of (s.files_edited || [])) files[f] = (files[f] || 0) + 1;
+    }
+    const tot = inT + outT + crT + cwT + rT;
+    const denom = inT + crT + cwT;
+    return {
+      total_sessions: rows.length,
+      total_turns: turns,
+      total_tool_calls: tools,
+      usage: { total_tokens: tot, cache_hit_ratio: denom ? crT / denom : 0 },
+      estimated_cost_usd: cost,
+      by_agent: Object.values(byAg).sort((a, b) => b.sessions - a.sessions),
+      by_project: Object.values(byPr).sort((a, b) => b.sessions - a.sessions),
+      top_edited_files: Object.entries(files).map(([file, sessions]) => ({ file, sessions })).sort((a, b) => b.sessions - a.sessions),
+    };
+  }
+  if (u.pathname === '/api/waste') {
+    const since = u.searchParams.get('since') || '';
+    const cutoff = demoSinceCutoff(since);
+    const items = DEMO.waste || [];
+    if (!cutoff) return items;
+    const allowed = new Set(DEMO.sessions.filter(s => String(s.updated_at || '') >= cutoff).map(s => s.id));
+    return items.filter(w => allowed.has(w.id));
+  }
   if (u.pathname === '/api/guard') return DEMO.guard;
   if (u.pathname === '/api/digest') {
     const fmt = u.searchParams.get('format') || 'markdown';
@@ -910,10 +955,12 @@ function renderSessionDetail() {
 async function renderAnalytics() {
   state.view = 'analytics';
   document.getElementById('btn-stats').classList.add('active');
+  const sinceQ = state.analyticsSince ? `?since=${encodeURIComponent(state.analyticsSince)}` : '';
+  const wasteQ = state.analyticsSince ? `?limit=6&since=${encodeURIComponent(state.analyticsSince)}` : '?limit=6';
   const [data, guard, waste] = await Promise.all([
-    apiGet('/api/stats'),
+    apiGet('/api/stats' + sinceQ),
     apiGet('/api/guard'),
-    apiGet('/api/waste?limit=6'),
+    apiGet('/api/waste' + wasteQ),
   ]);
   state.stats = data;
   state.guard = guard;
@@ -935,8 +982,15 @@ async function renderAnalytics() {
 
   pane.innerHTML = `
     <div class="detail-head">
-      <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
-      <div class="detail-sub">Unified local telemetry across 12 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
+      <div class="detail-top">
+        <div>
+          <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
+          <div class="detail-sub">Unified local telemetry across 14 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
+        </div>
+        <div class="detail-bar" style="margin-bottom:0">
+          ${[['', 'All time'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']].map(([val, lbl]) => `<button type="button" class="tab-btn ${state.analyticsSince===val?'active':''}" data-an-since="${val}">${lbl}</button>`).join('')}
+        </div>
+      </div>
       <div class="kpi-grid">
         <div class="kpi"><div class="k">Sessions</div><div class="v">${data.total_sessions}</div></div>
         <div class="kpi"><div class="k">Total Turns</div><div class="v">${fmtTok(data.total_turns)}</div></div>
@@ -1005,6 +1059,11 @@ async function renderAnalytics() {
       </div>
       <pre id="digest-preview" style="margin:0;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;max-height:280px;overflow:auto">Loading digest…</pre>
     </div>`;
+
+  pane.querySelectorAll('[data-an-since]').forEach(btn => btn.addEventListener('click', () => {
+    state.analyticsSince = btn.dataset.anSince;
+    renderAnalytics();
+  }));
 
   let digestFmt = 'markdown';
   async function renderDigestPreview() {

@@ -21,13 +21,25 @@ _FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]+")
 def _parse_since_cutoff(since: str | None) -> str | None:
     if not since:
         return None
-    s_val = since.strip().lower()
-    if not s_val:
+    raw = since.strip()
+    if not raw:
         return None
-    m_days = re.fullmatch(r"(\d+)d", s_val)
-    if m_days:
-        return (dt.date.today() - dt.timedelta(days=int(m_days.group(1)))).isoformat()
-    return s_val[:10]
+    low = raw.lower()
+    m_rel = re.fullmatch(r"(\d+)([hdw])", low)
+    if m_rel:
+        n = int(m_rel.group(1))
+        unit = m_rel.group(2)
+        delta = (
+            dt.timedelta(hours=n)
+            if unit == "h"
+            else dt.timedelta(days=n)
+            if unit == "d"
+            else dt.timedelta(weeks=n)
+        )
+        return (dt.datetime.now(dt.timezone.utc) - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if len(raw) > 10 and ("T" in raw or "t" in raw):
+        return raw.upper()
+    return raw[:10]
 
 
 def default_db_path() -> Path:
@@ -361,7 +373,7 @@ class SessionStore:
             params.extend([like, like, like, like])
         cutoff = _parse_since_cutoff(since)
         if cutoff:
-            clauses.append("substr(updated_at, 1, 10) >= ?")
+            clauses.append("updated_at >= ?")
             params.append(cutoff)
         if has_errors:
             clauses.append("error_count > 0")
@@ -500,7 +512,7 @@ class SessionStore:
             clauses.append("LOWER(s.project) LIKE ?")
             params.append(f"%{project.lower()}%")
         if cutoff:
-            clauses.append("substr(s.updated_at, 1, 10) >= ?")
+            clauses.append("s.updated_at >= ?")
             params.append(cutoff)
 
         sql = f"""
@@ -565,7 +577,7 @@ class SessionStore:
             clauses.append("LOWER(s.project) LIKE ?")
             params.append(f"%{project.lower()}%")
         if cutoff:
-            clauses.append("substr(s.updated_at, 1, 10) >= ?")
+            clauses.append("s.updated_at >= ?")
             params.append(cutoff)
 
         sql = f"""

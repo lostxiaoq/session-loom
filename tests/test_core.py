@@ -435,7 +435,7 @@ def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
         rep = run_doctor(store, home=fake_home, vault_dir=vault)
         assert rep["version"]
         assert "claude" in rep["detected_agents"]
-        assert len(rep["agents"]) == 12
+        assert len(rep["agents"]) == 14
         assert rep["db_size_bytes"] > 0
         assert rep["claude_retention"]["at_risk_default_30d"] is True
 
@@ -499,7 +499,7 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/doctor", timeout=5) as r:
                 doc = json.loads(r.read().decode("utf-8"))
-                assert len(doc["agents"]) == 12
+                assert len(doc["agents"]) == 14
                 assert "claude_retention" in doc
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/digest?days=7&format=markdown", timeout=5) as r:
@@ -560,6 +560,21 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "since-select" in html
                 assert "wf-bar" in html
                 assert "data-copy-turn" in html
+                assert "data-an-since" in html
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/stats?since=2026-12-09T00:00:00Z",
+                timeout=5,
+            ) as r:
+                recent_stats = json.loads(r.read().decode("utf-8"))
+                assert recent_stats["total_sessions"] == 2
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/waste?since=2026-12-09T23:59:59Z",
+                timeout=5,
+            ) as r:
+                empty_waste = json.loads(r.read().decode("utf-8"))
+                assert empty_waste == []
         finally:
             server.shutdown()
             server.server_close()

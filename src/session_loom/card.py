@@ -20,6 +20,8 @@ AGENT_COLORS: dict[str, str] = {
     "antigravity": "#3b82f6",
     "gemini": "#06b6d4",
     "cline": "#ec4899",
+    "roo": "#f43f5e",
+    "kilo": "#eab308",
     "continue": "#8b5cf6",
     "opencode": "#f59e0b",
     "aider": "#84cc16",

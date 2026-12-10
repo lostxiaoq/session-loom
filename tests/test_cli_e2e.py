@@ -115,7 +115,12 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     # doctor --json
     assert main([*base, "doctor", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert len(doc["agents"]) == 12
+    assert len(doc["agents"]) == 14
+
+    # stats --since
+    assert main([*base, "stats", "--since", "2026-12-09T00:00:00Z", "--json"]) == 0
+    recent_st = json.loads(capsys.readouterr().out)
+    assert recent_st["total_sessions"] == 2
 
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):

@@ -60,13 +60,17 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/stats":
                 agent = (qs.get("agent") or [None])[0]
-                self._send_json(compute_analytics(store, agent=agent))
+                since = (qs.get("since") or [None])[0]
+                self._send_json(compute_analytics(store, agent=agent, since=since))
                 return
 
             if path == "/api/waste":
                 agent = (qs.get("agent") or [None])[0]
+                since = (qs.get("since") or [None])[0]
                 limit = int((qs.get("limit") or ["8"])[0])
-                self._send_json(compute_waste_leaderboard(store, agent=agent, limit=min(limit, 50)))
+                self._send_json(
+                    compute_waste_leaderboard(store, agent=agent, since=since, limit=min(limit, 50))
+                )
                 return
 
             if path == "/api/guard":

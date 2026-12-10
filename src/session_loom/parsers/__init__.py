@@ -1,4 +1,4 @@
-"""Auto-discovery and dispatch across all 12 supported local AI coding agents."""
+"""Auto-discovery and dispatch across all 14 supported local AI coding agents."""
 
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ SUPPORTED_AGENTS = (
     "antigravity",
     "gemini",
     "cline",
+    "roo",
+    "kilo",
     "continue",
     "opencode",
     "aider",
@@ -69,6 +71,8 @@ def default_agent_roots(home: Path | None = None) -> dict[str, Path]:
         "antigravity": base / ".gemini" / "antigravity" / "brain",
         "gemini": base / ".gemini" / "tmp",
         "cline": vscode_global / "saoudrizwan.claude-dev" / "tasks",
+        "roo": vscode_global / "rooveterinaryinc.roo-cline" / "tasks",
+        "kilo": vscode_global / "kilocode.kilo-code" / "tasks",
         "continue": base / ".continue" / "sessions",
         "pi": base / ".pi",
         "hermes": base / ".hermes" / "state.db",
@@ -121,10 +125,11 @@ def discover_sources(
                 if p.is_file():
                     yield DiscoveredSource("gemini", p)
 
-    if "cline" in enabled and resolved["cline"].exists():
-        for p in sorted(resolved["cline"].glob("*/api_conversation_history.json")):
-            if p.is_file():
-                yield DiscoveredSource("cline", p.parent)
+    for cline_agent in ("cline", "roo", "kilo"):
+        if cline_agent in enabled and resolved[cline_agent].exists():
+            for p in sorted(resolved[cline_agent].glob("*/api_conversation_history.json")):
+                if p.is_file():
+                    yield DiscoveredSource(cline_agent, p.parent)
 
     if "copilot" in enabled:
         cp_root = resolved["copilot"]
@@ -183,8 +188,8 @@ def parse_source(source: DiscoveredSource) -> list[Session]:
     if source.agent == "gemini":
         s = parse_gemini_cli_session(source.path)
         return [s] if s else []
-    if source.agent == "cline":
-        s = parse_cline_task(source.path)
+    if source.agent in ("cline", "roo", "kilo"):
+        s = parse_cline_task(source.path, agent_name=source.agent)
         return [s] if s else []
     if source.agent == "copilot":
         s = parse_copilot_session(source.path)

@@ -93,6 +93,10 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "agent": {"type": "string", "description": "Optional agent filter."},
+                "since": {
+                    "type": "string",
+                    "description": "Optional time window (e.g. '24h', '7d', '30d', or '2026-12-01').",
+                },
             },
         },
     },
@@ -179,6 +183,10 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "agent": {"type": "string", "description": "Optional agent filter."},
+                "since": {
+                    "type": "string",
+                    "description": "Optional time window (e.g. '24h', '7d', '30d', or '2026-12-01').",
+                },
                 "limit": {"type": "integer", "default": 8, "minimum": 1, "maximum": 50},
             },
         },
@@ -347,7 +355,11 @@ class McpServer:
             )
 
         if name == "get_usage_analytics":
-            data = compute_analytics(self.store, agent=args.get("agent") or None)
+            data = compute_analytics(
+                self.store,
+                agent=args.get("agent") or None,
+                since=args.get("since") or None,
+            )
             return json.dumps(data, indent=2, ensure_ascii=False)
 
         if name == "diagnose_session":
@@ -417,6 +429,7 @@ class McpServer:
             items = compute_waste_leaderboard(
                 self.store,
                 agent=args.get("agent") or None,
+                since=args.get("since") or None,
                 limit=int(args.get("limit") or 8),
             )
             return json.dumps({"hotspots": items}, indent=2, ensure_ascii=False)

@@ -143,6 +143,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp_stats = sub.add_parser("stats", help="Show cross-agent token, cache, and cost analytics.")
     sp_stats.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_stats.add_argument(
+        "--since",
+        default=None,
+        help="Only include sessions updated within window (e.g. 24h, 7d, 30d, or 2026-12-01).",
+    )
+    sp_stats.add_argument(
         "--waste",
         action="store_true",
         help="Show top friction & token-burn sessions ranked by Friction Radar score and cost.",
@@ -507,9 +512,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "stats":
             _ensure_indexed(store, no_sync=args.no_sync)
-            data = compute_analytics(store, agent=args.agent)
+            data = compute_analytics(store, agent=args.agent, since=args.since)
             if args.waste:
-                waste = compute_waste_leaderboard(store, agent=args.agent, limit=8)
+                waste = compute_waste_leaderboard(store, agent=args.agent, since=args.since, limit=8)
                 data["waste_leaderboard"] = waste
             if args.json:
                 print(json.dumps(data, indent=2, ensure_ascii=False))

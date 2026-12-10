@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.lostxiaoq/session-loom",
   "title": "session-loom — Cross-Agent AI Coding Session Hub",
-  "description": "Zero-dependency local archive, 30-day Claude purge shield, cross-agent file blame, PR Why notes, AGENTS.md distiller, daily standup digest & search across 12 AI coding agents.",
+  "description": "Zero-dependency local archive, 30-day Claude purge shield, cross-agent file blame, PR Why notes, AGENTS.md distiller, daily standup digest & search across 14 AI coding agents.",
   "repository": {
     "url": "https://github.com/lostxiaoq/session-loom",
     "source": "github"
   },
-  "version": "1.5.0",
+  "version": "1.6.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "session-loom",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "transport": {
         "type": "stdio"
       },

@@ -1,6 +1,6 @@
 # session-loom
 
-> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, cross-agent file blame, git-native PR Why notes, AGENTS.md distiller, daily standup digest, shareable SVG card & 11-tool stdio MCP server across 12 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
+> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, cross-agent file blame, git-native PR Why notes, AGENTS.md distiller, daily standup digest, shareable SVG card & 12-tool stdio MCP server across 14 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
 
 - Repository: https://github.com/lostxiaoq/session-loom
 - Interactive Browser Demo (zero install): https://lostxiaoq.github.io/session-loom/
@@ -23,7 +23,7 @@
 ## Quick Commands
 - `session-loom guard --fix && session-loom archive`: Prevent Claude Code 30-day silent deletion & snapshot all sessions to permanent vault.
 - `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with live search, compare diff, analytics & SVG card.
-- `session-loom blame <file>`: List every session across all 12 agents that edited or read a file, with original prompt and outcome.
+- `session-loom blame <file>`: List every session across all 14 agents that edited or read a file, with original prompt and outcome.
 - `session-loom pr-notes` (alias `why`): Generate an auto-redacted GitHub PR "AI Engineering Context & Why" section from current `git diff`.
 - `session-loom distill --project <name>`: Deterministically generate `AGENTS.md` / `CLAUDE.md` project memory (zero LLM API cost).
 - `session-loom digest --days 1 --format slack` (alias `standup`): Daily standup or weekly engineering digest grouped by project.
@@ -32,7 +32,7 @@
 - `session-loom diff <left> <right>` & `session-loom diagnose <id>`: Side-by-side comparison & Friction Radar (Grade A–D).
 - `session-loom card -o ai-coding-card.svg`: Shareable 1200x630 dark/light "AI Coding Footprint" SVG developer stats card.
 - `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 11-tool stdio MCP server.
-- `session-loom doctor`: Environment self-diagnostics across all 12 agent paths, index DB, vault & retention shield.
+- `session-loom doctor`: Environment self-diagnostics across all 14 agent paths, index DB, vault & retention shield.
 
 ## MCP Server Tools (11)
 - `search_sessions(query, agent?, project?, limit?)`

@@ -1,6 +1,6 @@
 # session-loom
 
-**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 12 of your AI coding agents, before your transcripts silently vanish after 30 days.**
+**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 14 of your AI coding agents, before your transcripts silently vanish after 30 days.**
 
 [![CI](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml/badge.svg)](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Try_in_Browser-3b82f6?style=flat)](https://lostxiaoq.github.io/session-loom/)
@@ -114,7 +114,7 @@ curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install
 
 ---
 
-## Supported Coding Agents (12 Auto-Discovered)
+## Supported Coding Agents (14 Auto-Discovered)
 
 | Agent | Default Local Path | Tokens & Cache | Tools & Errors | Thinking |
 | :--- | :--- | :---: | :---: | :---: |
@@ -124,7 +124,9 @@ curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install
 | **GitHub Copilot (CLI & VS Code Chat)** | `~/.copilot/session-state/*.jsonl` + `Code/User/workspaceStorage/*/chatSessions/*.json` | — | Yes | — |
 | **Antigravity** | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | Yes | Yes | Yes |
 | **Gemini CLI** | `~/.gemini/tmp/**/chats/session-*.{jsonl,json}` | Yes | Yes | Yes |
-| **Cline / Roo Code** | `Code/User/globalStorage/saoudrizwan.claude-dev/tasks/*/api_conversation_history.json` | — | Yes | — |
+| **Cline** | `Code/User/globalStorage/saoudrizwan.claude-dev/tasks/*/api_conversation_history.json` | — | Yes | — |
+| **Roo Code** | `Code/User/globalStorage/rooveterinaryinc.roo-cline/tasks/*/api_conversation_history.json` | — | Yes | — |
+| **Kilo Code** | `Code/User/globalStorage/kilocode.kilo-code/tasks/*/api_conversation_history.json` | — | Yes | — |
 | **Continue.dev** | `~/.continue/sessions/*.json` | — | — | — |
 | **OpenCode** | `~/.local/share/opencode/storage/session/**/*.json` | Yes | Yes | — |
 | **Aider** | `.aider.chat.history.md` | — | — | — |

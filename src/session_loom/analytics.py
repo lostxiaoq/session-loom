@@ -9,13 +9,26 @@ from typing import Any
 from .diagnostics import diagnose_session
 from .models import TokenUsage
 from .redactor import redact_str
-from .store import SessionStore
+from .store import SessionStore, _parse_since_cutoff
 
 
-def compute_analytics(store: SessionStore, *, agent: str | None = None) -> dict[str, Any]:
-    """Compute cross-agent analytics across all indexed sessions."""
-    where = "WHERE agent = ?" if agent else ""
-    params = (agent,) if agent else ()
+def compute_analytics(
+    store: SessionStore,
+    *,
+    agent: str | None = None,
+    since: str | None = None,
+) -> dict[str, Any]:
+    """Compute cross-agent analytics across indexed sessions (optionally filtered by agent/since)."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if agent:
+        clauses.append("agent = ?")
+        params.append(agent)
+    cutoff = _parse_since_cutoff(since)
+    if cutoff:
+        clauses.append("updated_at >= ?")
+        params.append(cutoff)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = store._conn.execute(f"SELECT * FROM sessions {where}", params).fetchall()
 
     total_usage = TokenUsage()
@@ -149,12 +162,21 @@ def compute_waste_leaderboard(
     store: SessionStore,
     *,
     agent: str | None = None,
+    since: str | None = None,
     limit: int = 8,
     scan_limit: int = 120,
 ) -> list[dict[str, Any]]:
     """Rank recent sessions by friction waste & cost so developers spot token burn fast."""
-    where = "WHERE agent = ?" if agent else ""
-    params: list[Any] = [agent] if agent else []
+    clauses: list[str] = []
+    params: list[Any] = []
+    if agent:
+        clauses.append("agent = ?")
+        params.append(agent)
+    cutoff = _parse_since_cutoff(since)
+    if cutoff:
+        clauses.append("updated_at >= ?")
+        params.append(cutoff)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     params.append(scan_limit)
     rows = store._conn.execute(
         f"SELECT id FROM sessions {where} ORDER BY estimated_cost_usd DESC, error_count DESC LIMIT ?",
