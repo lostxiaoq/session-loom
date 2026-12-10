@@ -85,6 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_search.add_argument("query", help="Search query.")
     sp_search.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_search.add_argument("--project", default=None)
+    sp_search.add_argument("--since", default=None, help="Filter hits since date (YYYY-MM-DD) or window (e.g. 7d).")
     sp_search.add_argument("--limit", type=int, default=15)
     sp_search.add_argument("--json", action="store_true")
 
@@ -354,7 +355,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "search":
             _ensure_indexed(store, no_sync=args.no_sync)
             hits = store.search(
-                args.query, agent=args.agent, project=args.project, limit=args.limit
+                args.query,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                limit=args.limit,
             )
             if args.json:
                 print(json.dumps([h.to_dict() for h in hits], indent=2, ensure_ascii=False))

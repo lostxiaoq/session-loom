@@ -138,6 +138,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "compare_sessions",
             "generate_pr_notes",
             "get_work_digest",
+            "get_waste_leaderboard",
         } <= tool_names
 
         search_res = srv.handle_request(

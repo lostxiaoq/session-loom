@@ -153,9 +153,10 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (11 total):
-- `search_sessions(query, agent?, project?, limit?)` — FTS5 + CJK full-text search across all indexed agents
-- `list_recent_sessions(agent?, project?, limit?)` — recent sessions with models, tokens, and costs
+Exposed MCP tools (12 total):
+- `search_sessions(query, agent?, project?, since?, limit?)` — FTS5 + CJK full-text search across all indexed agents
+- `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, limit?)` — sessions sorted by recency, cost, tokens, or errors
+- `get_waste_leaderboard(agent?, limit?)` — top friction & token-burn hotspots across all agents
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block
 - `get_work_digest(days?, project?, format?)` — deterministic daily standup or weekly engineering digest grouped by project

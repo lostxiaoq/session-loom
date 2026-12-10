@@ -18,6 +18,18 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 _FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]+")
 
 
+def _parse_since_cutoff(since: str | None) -> str | None:
+    if not since:
+        return None
+    s_val = since.strip().lower()
+    if not s_val:
+        return None
+    m_days = re.fullmatch(r"(\d+)d", s_val)
+    if m_days:
+        return (dt.date.today() - dt.timedelta(days=int(m_days.group(1)))).isoformat()
+    return s_val[:10]
+
+
 def default_db_path() -> Path:
     env = os.environ.get("SESSION_LOOM_DB")
     if env:
@@ -347,14 +359,10 @@ class SessionStore:
                 "(LOWER(title) LIKE ? OR LOWER(project) LIKE ? OR LOWER(cwd) LIKE ? OR LOWER(id) LIKE ?)"
             )
             params.extend([like, like, like, like])
-        if since:
-            s_val = since.strip().lower()
-            cutoff = s_val
-            m_days = re.fullmatch(r"(\d+)d", s_val)
-            if m_days:
-                cutoff = (dt.date.today() - dt.timedelta(days=int(m_days.group(1)))).isoformat()
+        cutoff = _parse_since_cutoff(since)
+        if cutoff:
             clauses.append("substr(updated_at, 1, 10) >= ?")
-            params.append(cutoff[:10])
+            params.append(cutoff)
         if has_errors:
             clauses.append("error_count > 0")
 
@@ -450,6 +458,7 @@ class SessionStore:
         *,
         agent: str | None = None,
         project: str | None = None,
+        since: str | None = None,
         limit: int = 25,
     ) -> list[SearchHit]:
         """Full-text search using FTS5 with automatic CJK/substring fallback."""
@@ -457,16 +466,19 @@ class SessionStore:
         if not q:
             return []
 
+        cutoff = _parse_since_cutoff(since)
         use_substring = bool(_CJK_RE.search(q))
         hits: list[SearchHit] = []
 
         if not use_substring:
             fts_query = _build_fts_query(q)
             if fts_query:
-                hits = self._search_fts(fts_query, agent=agent, project=project, limit=limit)
+                hits = self._search_fts(
+                    fts_query, agent=agent, project=project, cutoff=cutoff, limit=limit
+                )
 
         if not hits:
-            hits = self._search_like(q, agent=agent, project=project, limit=limit)
+            hits = self._search_like(q, agent=agent, project=project, cutoff=cutoff, limit=limit)
 
         return hits
 
@@ -476,6 +488,7 @@ class SessionStore:
         *,
         agent: str | None,
         project: str | None,
+        cutoff: str | None,
         limit: int,
     ) -> list[SearchHit]:
         clauses = ["turns_fts MATCH ?"]
@@ -486,6 +499,9 @@ class SessionStore:
         if project:
             clauses.append("LOWER(s.project) LIKE ?")
             params.append(f"%{project.lower()}%")
+        if cutoff:
+            clauses.append("substr(s.updated_at, 1, 10) >= ?")
+            params.append(cutoff)
 
         sql = f"""
             SELECT
@@ -533,6 +549,7 @@ class SessionStore:
         *,
         agent: str | None,
         project: str | None,
+        cutoff: str | None,
         limit: int,
     ) -> list[SearchHit]:
         terms = [t for t in re.split(r"\s+", query.strip()) if t]
@@ -547,6 +564,9 @@ class SessionStore:
         if project:
             clauses.append("LOWER(s.project) LIKE ?")
             params.append(f"%{project.lower()}%")
+        if cutoff:
+            clauses.append("substr(s.updated_at, 1, 10) >= ?")
+            params.append(cutoff)
 
         sql = f"""
             SELECT

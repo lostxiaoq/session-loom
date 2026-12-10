@@ -7,7 +7,7 @@ import sys
 from typing import Any, TextIO
 
 from . import __version__
-from .analytics import compute_analytics
+from .analytics import compute_analytics, compute_waste_leaderboard
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -34,6 +34,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                     "description": "Optional agent filter: claude, codex, antigravity, gemini, pi, hermes, opencode.",
                 },
                 "project": {"type": "string", "description": "Optional project name substring filter."},
+                "since": {"type": "string", "description": "Optional date (YYYY-MM-DD) or window like '7d'."},
                 "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
             },
             "required": ["query"],
@@ -41,12 +42,15 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_recent_sessions",
-        "description": "List recent local AI coding sessions across all agents with metadata, models, and token totals.",
+        "description": "List local AI coding sessions across all 12 agents with optional sorting by recent, cost, tokens, or errors.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "agent": {"type": "string", "description": "Optional agent filter."},
                 "project": {"type": "string", "description": "Optional project name substring filter."},
+                "sort_by": {"type": "string", "enum": ["recent", "cost", "tokens", "errors"], "default": "recent"},
+                "since": {"type": "string", "description": "Optional date (YYYY-MM-DD) or window like '7d'."},
+                "has_errors": {"type": "boolean", "default": False},
                 "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 100},
             },
         },
@@ -168,6 +172,17 @@ MCP_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "get_waste_leaderboard",
+        "description": "Rank recent sessions by Friction Radar efficiency score and estimated API cost to pinpoint retry loops, file thrashing, and token burn.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "limit": {"type": "integer", "default": 8, "minimum": 1, "maximum": 50},
+            },
+        },
+    },
 ]
 
 
@@ -251,6 +266,7 @@ class McpServer:
                 query,
                 agent=args.get("agent") or None,
                 project=args.get("project") or None,
+                since=args.get("since") or None,
                 limit=int(args.get("limit") or 10),
             )
             payload = [
@@ -263,6 +279,9 @@ class McpServer:
             sessions = self.store.list_sessions(
                 agent=args.get("agent") or None,
                 project=args.get("project") or None,
+                sort_by=str(args.get("sort_by") or "recent"),
+                since=args.get("since") or None,
+                has_errors=bool(args.get("has_errors", False)),
                 limit=int(args.get("limit") or 15),
             )
             for s in sessions:
@@ -393,6 +412,14 @@ class McpServer:
                 project=args.get("project") or None,
             )
             return format_digest(dig, fmt=str(args.get("format") or "markdown"))
+
+        if name == "get_waste_leaderboard":
+            items = compute_waste_leaderboard(
+                self.store,
+                agent=args.get("agent") or None,
+                limit=int(args.get("limit") or 8),
+            )
+            return json.dumps({"hotspots": items}, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 
