@@ -140,7 +140,14 @@ def format_digest(digest: dict[str, Any], *, fmt: str = "markdown") -> str:
     label = "Daily Standup Digest (24h)" if win == 1 else f"Engineering Digest (Last {win} Days)"
     cache_pct = round(float(digest["cache_hit_ratio"]) * 100)
     toks = int(digest["total_tokens"])
-    tok_str = f"{toks / 1_000_000:.1f}M" if toks >= 1_000_000 else (f"{toks / 1_000:.1f}K" if toks >= 1_000 else str(toks))
+    if toks >= 1_000_000_000:
+        tok_str = f"{toks / 1_000_000_000:.2f}B"
+    elif toks >= 1_000_000:
+        tok_str = f"{toks / 1_000_000:.1f}M"
+    elif toks >= 1_000:
+        tok_str = f"{toks / 1_000:.1f}K"
+    else:
+        tok_str = str(toks)
 
     is_slack = fmt == "slack"
     b = "*" if is_slack else "**"

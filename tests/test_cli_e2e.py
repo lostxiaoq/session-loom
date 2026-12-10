@@ -1,0 +1,113 @@
+"""End-to-end CLI smoke & contract tests across all session-loom subcommands."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from session_loom.cli import main
+from session_loom.demo_data import build_sample_sessions
+from session_loom.store import SessionStore
+
+
+def _seed_db(db_path: Path) -> None:
+    with SessionStore(db_path) as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+
+def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
+    db = tmp_path / "loom.db"
+    _seed_db(db)
+    base = ["--db", str(db), "--no-sync"]
+
+    # list --json
+    assert main([*base, "list", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert len(listed) == 6
+
+    # search --json (English & CJK)
+    assert main([*base, "search", "fencing-token", "--json"]) == 0
+    hits = json.loads(capsys.readouterr().out)
+    assert len(hits) >= 1
+
+    assert main([*base, "search", "两阶段", "--json"]) == 0
+    zh_hits = json.loads(capsys.readouterr().out)
+    assert len(zh_hits) == 1
+
+    # show
+    assert main([*base, "show", "a91f4c20"]) == 0
+    assert "Fix distributed Redis lock" in capsys.readouterr().out
+
+    # handoff
+    assert main([*base, "handoff", "a91f4c20", "--format", "markdown"]) == 0
+    ho_out = capsys.readouterr().out
+    assert "# Cross-Agent Handoff Brief" in ho_out
+    assert "[REDACTED:ANTHROPIC_KEY]" in ho_out
+
+    # blame
+    assert main([*base, "blame", "redis_lock.py", "--json"]) == 0
+    blame_out = json.loads(capsys.readouterr().out)
+    assert blame_out["total_matches"] == 2
+
+    # distill
+    assert main([*base, "distill", "--project", "payment-api"]) == 0
+    assert "Distilled Project Memory" in capsys.readouterr().out
+
+    # diff
+    assert main([*base, "diff", "a91f4c20", "019df41b"]) == 0
+    assert "Cross-Agent Session Comparison" in capsys.readouterr().out
+
+    # diagnose
+    assert main([*base, "diagnose", "a91f4c20", "--json"]) == 0
+    diag = json.loads(capsys.readouterr().out)
+    assert diag["grade"] in ("A", "B", "C", "D")
+
+    # export HTML & Markdown
+    html_out = tmp_path / "replay.html"
+    md_out = tmp_path / "replay.md"
+    assert main([*base, "export", "a91f4c20", "-o", str(html_out)]) == 0
+    assert main([*base, "export", "a91f4c20", "-o", str(md_out)]) == 0
+    capsys.readouterr()
+    assert "session-loom replay" in html_out.read_text(encoding="utf-8")
+    assert md_out.read_text(encoding="utf-8").startswith("---\n")
+
+    # card SVG
+    svg_out = tmp_path / "card.svg"
+    assert main([*base, "card", "-o", str(svg_out), "--theme", "light"]) == 0
+    capsys.readouterr()
+    assert svg_out.read_text(encoding="utf-8").startswith("<svg ")
+
+    # pr-notes (alias: why)
+    assert main([*base, "why", "-f", "src/locks/redis_lock.py", "--collapsible"]) == 0
+    why_out = capsys.readouterr().out
+    assert "<details>" in why_out
+    assert "Why These Files Changed" in why_out
+
+    # digest (alias: standup)
+    assert main([*base, "standup", "--days", "7", "--format", "slack"]) == 0
+    dig_out = capsys.readouterr().out
+    assert "*Engineering Digest" in dig_out
+
+    # resume (alias: teleport)
+    assert main([*base, "teleport", "a91f4c20", "--into", "codex", "--json"]) == 0
+    tele = json.loads(capsys.readouterr().out)
+    assert tele["mode"] == "teleport"
+    assert tele["target_agent"] == "codex"
+
+    # stats --json
+    assert main([*base, "stats", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)
+    assert stats["total_sessions"] == 6
+
+    # archive to custom vault
+    vault = tmp_path / "vault"
+    assert main([*base, "archive", "--vault", str(vault), "--json"]) == 0
+    arch = json.loads(capsys.readouterr().out)
+    assert arch["archived_new"] == 6
+
+    # doctor --json
+    assert main([*base, "doctor", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert len(doc["agents"]) == 12

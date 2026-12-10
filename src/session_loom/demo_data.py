@@ -8,6 +8,7 @@ from typing import Any
 from .analytics import compute_analytics
 from .card import generate_card_svg
 from .diagnostics import diagnose_session
+from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .exporter import redact_session_payload
 from .handoff import generate_handoff
@@ -360,6 +361,11 @@ def generate_demo_html(output_path: Path) -> Path:
         blames = {f: blame_file(store, f) for f in all_files}
         card_dark = generate_card_svg(store, theme="dark")
         card_light = generate_card_svg(store, theme="light")
+        dig_7 = build_digest(store, days=7)
+        digest_bundle = {
+            "markdown": format_digest(dig_7, fmt="markdown"),
+            "slack": format_digest(dig_7, fmt="slack"),
+        }
 
     redacted_sessions: list[dict[str, Any]] = []
     handoffs: dict[str, dict[str, str]] = {}
@@ -381,6 +387,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "distills": distills,
             "blames": blames,
             "card_svg": {"dark": card_dark, "light": card_light},
+            "digest": digest_bundle,
             "guard": {
                 "at_risk_default_30d": True,
                 "effective_days": 30,

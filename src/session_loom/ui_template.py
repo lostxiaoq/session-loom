@@ -510,7 +510,7 @@ const state = {{
 }};
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
-const fmtTok = n => n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n||0);
+const fmtTok = n => n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n||0);
 const fmtDate = s => s ? s.slice(0, 16).replace('T', ' ') : '';
 const agentColor = a => AGENT_COLORS[a] || '#64748b';
 
@@ -529,6 +529,10 @@ function demoApi(path) {{
   const u = new URL(path, 'http://local');
   if (u.pathname === '/api/stats') return DEMO.stats;
   if (u.pathname === '/api/guard') return DEMO.guard;
+  if (u.pathname === '/api/digest') {{
+    const fmt = u.searchParams.get('format') || 'markdown';
+    return {{ formatted: (DEMO.digest && DEMO.digest[fmt]) || '' }};
+  }}
   if (u.pathname === '/api/distill') {{
     const proj = u.searchParams.get('project') || Object.keys(DEMO.distills || {{}})[0] || '';
     return {{ project: proj, content: (DEMO.distills && DEMO.distills[proj]) || 'No distilled memory.' }};
@@ -886,7 +890,40 @@ async function renderAnalytics() {{
         </div>
       </div>
       <div id="card-preview" style="border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--bg)"></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">Engineering Standup Digest (Last 7 Days)</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="btn-digest-fmt">Format: Markdown</button>
+          <button class="btn primary" id="btn-digest-copy">Copy Digest</button>
+        </div>
+      </div>
+      <pre id="digest-preview" style="margin:0;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;max-height:280px;overflow:auto">Loading digest…</pre>
     </div>`;
+
+  let digestFmt = 'markdown';
+  async function renderDigestPreview() {{
+    const el = document.getElementById('digest-preview');
+    if (!el) return;
+    const res = await apiGet(`/api/digest?days=7&format=${{digestFmt}}`);
+    el.textContent = res.formatted || '';
+  }}
+  renderDigestPreview();
+  document.getElementById('btn-digest-fmt').addEventListener('click', e => {{
+    digestFmt = digestFmt === 'markdown' ? 'slack' : 'markdown';
+    e.target.textContent = digestFmt === 'markdown' ? 'Format: Markdown' : 'Format: Slack';
+    renderDigestPreview();
+  }});
+  document.getElementById('btn-digest-copy').addEventListener('click', e => {{
+    const txt = document.getElementById('digest-preview')?.textContent || '';
+    if (!txt || !navigator.clipboard) return;
+    navigator.clipboard.writeText(txt).then(() => {{
+      const old = e.target.textContent;
+      e.target.textContent = 'Copied!';
+      setTimeout(() => e.target.textContent = old, 1200);
+    }});
+  }});
 
   let cardTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
   async function renderCardPreview() {{
