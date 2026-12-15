@@ -138,12 +138,18 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 self._send_json(compare_sessions(left, right))
                 return
 
+            if path == "/api/tags":
+                self._send_json(store.list_tags())
+                return
+
             if path == "/api/sessions":
                 agent = (qs.get("agent") or [None])[0]
                 project = (qs.get("project") or [None])[0]
                 sort_by = (qs.get("sort") or ["recent"])[0]
                 since = (qs.get("since") or [None])[0]
                 has_errors = (qs.get("has_errors") or ["0"])[0] in ("1", "true", "yes")
+                pinned_only = (qs.get("pinned") or ["0"])[0] in ("1", "true", "yes")
+                tag = (qs.get("tag") or [None])[0]
                 limit = int((qs.get("limit") or ["100"])[0])
                 items = store.list_sessions(
                     agent=agent,
@@ -151,6 +157,8 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                     sort_by=sort_by,
                     since=since,
                     has_errors=has_errors,
+                    pinned_only=pinned_only,
+                    tag=tag,
                     limit=min(limit, 500),
                 )
                 self._send_json(items)
@@ -185,6 +193,10 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 if len(parts) == 1:
                     payload, _ = redact_session_payload(sess, redact=True)
                     payload["diagnostics"] = diagnose_session(sess)
+                    ann = store.get_annotation(sess.id)
+                    payload["pinned"] = ann["pinned"]
+                    payload["tags"] = ann["tags"]
+                    payload["note"] = ann["note"]
                     self._send_json(payload)
                     return
 
@@ -257,6 +269,36 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 return
             if parsed.path == "/api/archive":
                 self._send_json(archive_sessions(store))
+                return
+            if parsed.path.startswith("/api/sessions/") and parsed.path.endswith("/annotate"):
+                sid = urllib.parse.unquote(
+                    parsed.path[len("/api/sessions/") : -len("/annotate")]
+                )
+                length = int(self.headers.get("Content-Length") or "0")
+                raw_body = self.rfile.read(min(length, 65536)) if length > 0 else b"{}"
+                try:
+                    body = json.loads(raw_body.decode("utf-8") or "{}")
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self._send_json({"error": "Invalid JSON body"}, status=400)
+                    return
+                if not isinstance(body, dict):
+                    self._send_json({"error": "Body must be a JSON object"}, status=400)
+                    return
+                try:
+                    updated = store.set_annotation(
+                        sid,
+                        pinned=body.get("pinned"),
+                        tags=body["tags"] if isinstance(body.get("tags"), list) else None,
+                        add_tags=body["add_tags"] if isinstance(body.get("add_tags"), list) else None,
+                        remove_tags=(
+                            body["remove_tags"] if isinstance(body.get("remove_tags"), list) else None
+                        ),
+                        note=body.get("note"),
+                    )
+                except KeyError:
+                    self._send_json({"error": "Session not found"}, status=404)
+                    return
+                self._send_json(updated)
                 return
             self._send_json({"error": "Not found"}, status=404)
 

@@ -42,7 +42,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_recent_sessions",
-        "description": "List local AI coding sessions across all 12 agents with optional sorting by recent, cost, tokens, or errors.",
+        "description": "List local AI coding sessions across all 14 agents with optional sorting by recent, cost, tokens, or errors, plus pinned/tag filters.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -51,6 +51,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "sort_by": {"type": "string", "enum": ["recent", "cost", "tokens", "errors"], "default": "recent"},
                 "since": {"type": "string", "description": "Optional date (YYYY-MM-DD) or window like '7d'."},
                 "has_errors": {"type": "boolean", "default": False},
+                "pinned_only": {"type": "boolean", "default": False, "description": "Return only pinned/bookmarked sessions."},
+                "tag": {"type": "string", "description": "Optional tag filter (e.g. 'incident' or 'architecture')."},
                 "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 100},
             },
         },
@@ -166,7 +168,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_work_digest",
-        "description": "Generate a deterministic daily standup or weekly engineering digest grouped by project across all 12 coding agents.",
+        "description": "Generate a deterministic daily standup or weekly engineering digest grouped by project across all 14 coding agents.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -189,6 +191,29 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 },
                 "limit": {"type": "integer", "default": 8, "minimum": 1, "maximum": 50},
             },
+        },
+    },
+    {
+        "name": "annotate_session",
+        "description": "Pin/unpin a session, add or remove tags, or attach a persistent personal note (preserved across future syncs).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": {"type": "string", "description": "Session ID or unique prefix."},
+                "pinned": {"type": "boolean", "description": "Set true to pin/bookmark, false to unpin."},
+                "add_tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Tags to add (e.g. ['incident', 'architecture']).",
+                },
+                "remove_tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Tags to remove.",
+                },
+                "note": {"type": "string", "description": "Optional personal summary note (empty string clears)."},
+            },
+            "required": ["session_id"],
         },
     },
 ]
@@ -290,6 +315,8 @@ class McpServer:
                 sort_by=str(args.get("sort_by") or "recent"),
                 since=args.get("since") or None,
                 has_errors=bool(args.get("has_errors", False)),
+                pinned_only=bool(args.get("pinned_only", False)),
+                tag=args.get("tag") or None,
                 limit=int(args.get("limit") or 15),
             )
             for s in sessions:
@@ -433,6 +460,21 @@ class McpServer:
                 limit=int(args.get("limit") or 8),
             )
             return json.dumps({"hotspots": items}, indent=2, ensure_ascii=False)
+
+        if name == "annotate_session":
+            sid = str(args.get("session_id") or "").strip()
+            if not sid:
+                raise ValueError("session_id is required")
+            updated = self.store.set_annotation(
+                sid,
+                pinned=args.get("pinned"),
+                add_tags=args.get("add_tags") if isinstance(args.get("add_tags"), list) else None,
+                remove_tags=(
+                    args.get("remove_tags") if isinstance(args.get("remove_tags"), list) else None
+                ),
+                note=args.get("note"),
+            )
+            return json.dumps(updated, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 

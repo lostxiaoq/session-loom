@@ -16,6 +16,24 @@ from .parsers import discover_sources, parse_source
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 _FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]+")
+_TAG_CLEAN_RE = re.compile(r"[^\w.\-\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+")
+
+
+def normalize_tags(tags: list[str] | tuple[str, ...] | set[str] | None) -> list[str]:
+    """Normalize tags: strip leading '#', lowercase, remove unsafe punctuation, deduplicate."""
+    if not tags:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        cleaned = _TAG_CLEAN_RE.sub("-", str(raw or "").strip().lstrip("#").lower()).strip("-")
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        out.append(cleaned[:32])
+        if len(out) >= 20:
+            break
+    return out
 
 
 def _parse_since_cutoff(since: str | None) -> str | None:
@@ -164,10 +182,19 @@ class SessionStore:
                 searchable TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS session_annotations (
+                session_id TEXT PRIMARY KEY,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                note TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_sessions_updated ON sessions(updated_at DESC);
             CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions(agent);
             CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project);
             CREATE INDEX IF NOT EXISTS idx_turns_session ON turns(session_id, turn_index);
+            CREATE INDEX IF NOT EXISTS idx_annotations_pinned ON session_annotations(pinned DESC);
 
             CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(
                 session_id UNINDEXED,
@@ -354,47 +381,151 @@ class SessionStore:
         sort_by: str = "recent",
         since: str | None = None,
         has_errors: bool = False,
+        pinned_only: bool = False,
+        tag: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if agent:
-            clauses.append("agent = ?")
+            clauses.append("s.agent = ?")
             params.append(agent)
         if project:
-            clauses.append("LOWER(project) LIKE ?")
+            clauses.append("LOWER(s.project) LIKE ?")
             params.append(f"%{project.lower()}%")
         if query:
             like = f"%{query.lower()}%"
             clauses.append(
-                "(LOWER(title) LIKE ? OR LOWER(project) LIKE ? OR LOWER(cwd) LIKE ? OR LOWER(id) LIKE ?)"
+                "(LOWER(s.title) LIKE ? OR LOWER(s.project) LIKE ? OR LOWER(s.cwd) LIKE ? OR LOWER(s.id) LIKE ? OR LOWER(COALESCE(a.note, '')) LIKE ?)"
             )
-            params.extend([like, like, like, like])
+            params.extend([like, like, like, like, like])
         cutoff = _parse_since_cutoff(since)
         if cutoff:
-            clauses.append("updated_at >= ?")
+            clauses.append("s.updated_at >= ?")
             params.append(cutoff)
         if has_errors:
-            clauses.append("error_count > 0")
+            clauses.append("s.error_count > 0")
+        if pinned_only:
+            clauses.append("COALESCE(a.pinned, 0) = 1")
+        if tag:
+            norm_list = normalize_tags([tag])
+            if norm_list:
+                clauses.append("COALESCE(a.tags_json, '[]') LIKE ?")
+                params.append(f'%"{norm_list[0]}"%')
 
         order_map = {
-            "recent": "updated_at DESC, id DESC",
-            "cost": "estimated_cost_usd DESC, updated_at DESC",
-            "tokens": "(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens + reasoning_tokens) DESC, updated_at DESC",
-            "errors": "error_count DESC, updated_at DESC",
+            "recent": "COALESCE(a.pinned, 0) DESC, s.updated_at DESC, s.id DESC",
+            "cost": "s.estimated_cost_usd DESC, s.updated_at DESC",
+            "tokens": "(s.input_tokens + s.output_tokens + s.cache_read_tokens + s.cache_write_tokens + s.reasoning_tokens) DESC, s.updated_at DESC",
+            "errors": "s.error_count DESC, s.updated_at DESC",
         }
         order_sql = order_map.get(sort_by, order_map["recent"])
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
-            SELECT * FROM sessions
+            SELECT
+                s.*,
+                COALESCE(a.pinned, 0) AS pinned,
+                COALESCE(a.tags_json, '[]') AS tags_json,
+                COALESCE(a.note, '') AS note
+            FROM sessions s
+            LEFT JOIN session_annotations a ON a.session_id = s.id
             {where}
             ORDER BY {order_sql}
             LIMIT ? OFFSET ?
         """
         params.extend([limit, offset])
         return [self._row_to_summary(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def resolve_session_id(self, session_id: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT id FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            row = self._conn.execute(
+                "SELECT id FROM sessions WHERE id LIKE ? OR id LIKE ? ORDER BY updated_at DESC LIMIT 1",
+                (f"{session_id}%", f"%:{session_id}%"),
+            ).fetchone()
+        return str(row["id"]) if row is not None else None
+
+    def get_annotation(self, session_id: str) -> dict[str, Any]:
+        sid = self.resolve_session_id(session_id) or session_id
+        row = self._conn.execute(
+            "SELECT pinned, tags_json, note FROM session_annotations WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+        if row is None:
+            return {"session_id": sid, "pinned": False, "tags": [], "note": ""}
+        return {
+            "session_id": sid,
+            "pinned": bool(row["pinned"]),
+            "tags": json.loads(row["tags_json"] or "[]"),
+            "note": str(row["note"] or ""),
+        }
+
+    def set_annotation(
+        self,
+        session_id: str,
+        *,
+        pinned: bool | None = None,
+        tags: list[str] | None = None,
+        add_tags: list[str] | None = None,
+        remove_tags: list[str] | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        sid = self.resolve_session_id(session_id)
+        if sid is None:
+            raise KeyError(f"Session not found: {session_id}")
+        cur_ann = self.get_annotation(sid)
+        new_pinned = cur_ann["pinned"] if pinned is None else bool(pinned)
+        if tags is not None:
+            new_tags = normalize_tags(tags)
+        else:
+            merged = list(cur_ann["tags"])
+            if add_tags:
+                merged.extend(add_tags)
+            new_tags = normalize_tags(merged)
+            if remove_tags:
+                rm = set(normalize_tags(remove_tags))
+                new_tags = [t for t in new_tags if t not in rm]
+        new_note = cur_ann["note"] if note is None else str(note).strip()[:1000]
+
+        if not new_pinned and not new_tags and not new_note:
+            self._conn.execute("DELETE FROM session_annotations WHERE session_id = ?", (sid,))
+        else:
+            now_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            self._conn.execute(
+                """
+                INSERT INTO session_annotations (session_id, pinned, tags_json, note, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    pinned=excluded.pinned,
+                    tags_json=excluded.tags_json,
+                    note=excluded.note,
+                    updated_at=excluded.updated_at
+                """,
+                (sid, 1 if new_pinned else 0, json.dumps(new_tags, ensure_ascii=False), new_note, now_iso),
+            )
+        self._conn.commit()
+        return {"session_id": sid, "pinned": new_pinned, "tags": new_tags, "note": new_note}
+
+    def list_tags(self) -> list[dict[str, Any]]:
+        counts: dict[str, int] = {}
+        rows = self._conn.execute(
+            """
+            SELECT a.tags_json
+            FROM session_annotations a
+            JOIN sessions s ON s.id = a.session_id
+            """
+        ).fetchall()
+        for r in rows:
+            for t in json.loads(r["tags_json"] or "[]"):
+                counts[t] = counts.get(t, 0) + 1
+        return [
+            {"tag": tag, "count": cnt}
+            for tag, cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
 
     def get_session(self, session_id: str) -> Session | None:
         row = self._conn.execute(
@@ -623,6 +754,7 @@ class SessionStore:
             cache_write_tokens=r["cache_write_tokens"],
             reasoning_tokens=r["reasoning_tokens"],
         )
+        cols = set(r.keys())
         return {
             "id": r["id"],
             "agent": r["agent"],
@@ -641,6 +773,9 @@ class SessionStore:
             "files_edited": json.loads(r["files_edited_json"] or "[]")[:20],
             "files_read": json.loads(r["files_read_json"] or "[]")[:20],
             "source_path": r["source_path"],
+            "pinned": bool(r["pinned"]) if "pinned" in cols else False,
+            "tags": json.loads(r["tags_json"] or "[]") if "tags_json" in cols else [],
+            "note": str(r["note"] or "") if "note" in cols else "",
         }
 
 

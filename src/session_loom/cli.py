@@ -77,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_list.add_argument("--sort", choices=["recent", "cost", "tokens", "errors"], default="recent")
     sp_list.add_argument("--since", default=None, help="Filter sessions since date (YYYY-MM-DD) or window (e.g. 7d).")
     sp_list.add_argument("--has-errors", action="store_true", help="Only show sessions with tool errors.")
+    sp_list.add_argument("--pinned", action="store_true", help="Only show pinned/bookmarked sessions.")
+    sp_list.add_argument("--tag", default=None, help="Only show sessions carrying this tag.")
     sp_list.add_argument("--limit", type=int, default=20)
     sp_list.add_argument("--json", action="store_true")
 
@@ -289,6 +291,28 @@ def build_parser() -> argparse.ArgumentParser:
     sp_dig.add_argument("--format", choices=["markdown", "slack", "json"], default="markdown")
     sp_dig.add_argument("-o", "--output", help="Write digest to a file instead of stdout.")
 
+    # pin / unpin / tag
+    sp_pin = sub.add_parser("pin", help="Pin/bookmark a session so it floats to the top and survives re-syncs.")
+    sp_pin.add_argument("session_id", help="Session ID or unique prefix.")
+    sp_pin.add_argument("--note", default=None, help="Optional personal note to attach while pinning.")
+    sp_pin.add_argument("--json", action="store_true")
+
+    sp_unpin = sub.add_parser("unpin", help="Remove pin/bookmark from a session.")
+    sp_unpin.add_argument("session_id", help="Session ID or unique prefix.")
+    sp_unpin.add_argument("--json", action="store_true")
+
+    sp_tag = sub.add_parser(
+        "tag",
+        help="Add/remove tags or attach notes to a session (e.g. `session-loom tag a91f +redis -wip`), or list all tags with `--list`.",
+    )
+    sp_tag.add_argument("session_id", nargs="?", default=None, help="Session ID or unique prefix.")
+    sp_tag.add_argument("tags", nargs="*", help="Tags to add (`+tag` or `tag`) or remove (`-tag`).")
+    sp_tag.add_argument("--set", dest="set_tags", default=None, help="Replace all tags with comma-separated list.")
+    sp_tag.add_argument("--note", default=None, help="Attach or update a persistent personal note.")
+    sp_tag.add_argument("--clear-note", action="store_true", help="Clear any personal note on this session.")
+    sp_tag.add_argument("--list", dest="list_all", action="store_true", help="List all tags and session counts.")
+    sp_tag.add_argument("--json", action="store_true")
+
     # completion
     sp_comp = sub.add_parser(
         "completion",
@@ -359,6 +383,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sort_by=args.sort,
                 since=args.since,
                 has_errors=args.has_errors,
+                pinned_only=args.pinned,
+                tag=args.tag,
                 limit=args.limit,
             )
             if args.json:
@@ -369,10 +395,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
             for s in items:
                 tok = _fmt_tokens(s["usage"]["total_tokens"])
-                dt = (s["updated_at"] or "")[:16].replace("T", " ")
+                dt_str = (s["updated_at"] or "")[:16].replace("T", " ")
+                star = "★ " if s.get("pinned") else "  "
+                tag_suffix = (
+                    "  [" + " ".join(f"#{t}" for t in s.get("tags", [])[:4]) + "]"
+                    if s.get("tags")
+                    else ""
+                )
                 print(
-                    f"[{s['agent']:11s}] {dt:16s} | {s['project'][:18]:18s} | "
-                    f"{s['turn_count']:3d}t {tok:>6s} | {s['id'][:22]:22s} | {s['title'][:58]}"
+                    f"{star}[{s['agent']:11s}] {dt_str:16s} | {s['project'][:18]:18s} | "
+                    f"{s['turn_count']:3d}t {tok:>6s} | {s['id'][:22]:22s} | {s['title'][:52]}{tag_suffix}"
                 )
             return 0
 
@@ -784,6 +816,69 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Wrote digest ({dig['total_sessions']} sessions) to {out}")
             else:
                 print(out_text)
+            return 0
+
+        if args.command in ("pin", "unpin"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            try:
+                res = store.set_annotation(
+                    args.session_id,
+                    pinned=(args.command == "pin"),
+                    note=getattr(args, "note", None),
+                )
+            except KeyError:
+                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            else:
+                verb = "Pinned ★" if res["pinned"] else "Unpinned"
+                print(f"{verb} {res['session_id']}")
+            return 0
+
+        if args.command == "tag":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            if args.list_all or not args.session_id:
+                tag_rows = store.list_tags()
+                if args.json:
+                    print(json.dumps(tag_rows, indent=2, ensure_ascii=False))
+                elif not tag_rows:
+                    print("No tags yet. Add one with `session-loom tag <session_id> +architecture`.")
+                else:
+                    for tr in tag_rows:
+                        print(f"#{tr['tag']:24s} {tr['count']} session(s)")
+                return 0
+            add_tags: list[str] = []
+            remove_tags: list[str] = []
+            for raw_t in args.tags:
+                if raw_t.startswith("-"):
+                    remove_tags.append(raw_t[1:])
+                elif raw_t.startswith("+"):
+                    add_tags.append(raw_t[1:])
+                else:
+                    add_tags.append(raw_t)
+            set_tags = (
+                [t.strip() for t in args.set_tags.split(",") if t.strip()]
+                if args.set_tags is not None
+                else None
+            )
+            note_val = "" if args.clear_note else args.note
+            try:
+                res = store.set_annotation(
+                    args.session_id,
+                    tags=set_tags,
+                    add_tags=add_tags or None,
+                    remove_tags=remove_tags or None,
+                    note=note_val,
+                )
+            except KeyError:
+                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            else:
+                tags_disp = " ".join(f"#{t}" for t in res["tags"]) or "(none)"
+                print(f"{res['session_id']}  tags: {tags_disp}" + (f"  note: {res['note']}" if res["note"] else ""))
             return 0
 
         if args.command == "completion":

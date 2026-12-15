@@ -208,6 +208,41 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 .filter-ctrl.err-active {{
   border-color: rgba(239,68,68,0.65); color: var(--err); background: rgba(239,68,68,0.12); font-weight: 700;
 }}
+.filter-ctrl.pin-active {{
+  border-color: rgba(245,158,11,0.7); color: var(--warn); background: rgba(245,158,11,0.14); font-weight: 700;
+}}
+.pin-star {{ color: var(--warn); font-size: 12px; line-height: 1; }}
+.s-tags {{ display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }}
+.s-tag-chip {{
+  font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(99,102,241,0.28);
+}}
+.btn.pinned-btn {{
+  border-color: rgba(245,158,11,0.7); color: var(--warn); background: rgba(245,158,11,0.14); font-weight: 700;
+}}
+.annot-bar {{
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px;
+  padding: 8px 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);
+}}
+.annot-tag {{
+  display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 11px;
+  padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  border: 1px solid rgba(99,102,241,0.3);
+}}
+.annot-tag button {{
+  border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px;
+  font-size: 12px; line-height: 1; opacity: 0.75;
+}}
+.annot-tag button:hover {{ opacity: 1; }}
+.annot-input {{
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 8px; font-family: var(--mono); font-size: 11.5px; width: 108px;
+}}
+.note-input {{
+  flex: 1; min-width: 180px; background: var(--bg-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 9px; font-size: 12px;
+}}
+.note-input:focus, .annot-input:focus {{ outline: none; border-color: var(--accent); }}
 .session-list {{ flex: 1; overflow-y: auto; padding: 6px; }}
 .s-item {{
   padding: 10px; border-radius: 9px; cursor: pointer; margin-bottom: 3px;
@@ -462,6 +497,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <div class="list-meta">
         <span id="list-count">Loading…</span>
         <div class="filter-controls">
+          <button type="button" id="btn-pinned-only" class="filter-ctrl" title="Show only pinned/bookmarked sessions (b)">★ Pinned</button>
           <button type="button" id="btn-errors-only" class="filter-ctrl" title="Show only sessions with tool errors (f)">Errors</button>
           <select id="project-select" class="filter-ctrl" title="Filter by project" style="max-width:118px">
             <option value="">All projects</option>
@@ -583,6 +619,8 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>c</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Session Diff / Compare</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>d</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open AGENTS.md Project Memory Distiller</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>e</strong></td><td style="padding:7px 6px;color:var(--text-2)">Export redacted standalone HTML replay</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>s</strong></td><td style="padding:7px 6px;color:var(--text-2)">Pin / unpin current session</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>b</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle ★ Pinned session filter</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>f</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle Errors-only session filter</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>t</strong></td><td style="padding:7px 6px;color:var(--text-2)">Toggle Dark Carbon / Warm Paper theme</td></tr>
           <tr><td style="padding:7px 6px"><strong>? / Esc</strong></td><td style="padding:7px 6px;color:var(--text-2)">Show this help / close active modal</td></tr>
@@ -680,6 +718,7 @@ const state = {{
   sinceFilter: '',
   analyticsSince: '',
   errorsOnly: false,
+  pinnedOnly: false,
   sortBy: 'recent',
   query: '',
   turnQuery: '',
@@ -702,6 +741,69 @@ function highlightSnippet(raw) {{
 async function apiGet(path) {{
   if (DEMO) return demoApi(path);
   const res = await fetch(path);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}}
+
+const DEMO_ANNOT_KEY = 'session-loom-demo-annots-v1';
+function hydrateDemoAnnotations() {{
+  if (!DEMO || !Array.isArray(DEMO.sessions)) return;
+  try {{
+    const saved = JSON.parse(localStorage.getItem(DEMO_ANNOT_KEY) || '{{}}');
+    for (const s of DEMO.sessions) {{
+      const ov = saved[s.id];
+      if (ov && typeof ov === 'object') {{
+        if (typeof ov.pinned === 'boolean') s.pinned = ov.pinned;
+        if (Array.isArray(ov.tags)) s.tags = ov.tags;
+        if (typeof ov.note === 'string') s.note = ov.note;
+      }}
+    }}
+  }} catch (_) {{}}
+}}
+
+function persistDemoAnnotations() {{
+  if (!DEMO || !Array.isArray(DEMO.sessions)) return;
+  try {{
+    const out = {{}};
+    for (const s of DEMO.sessions) {{
+      if (s.pinned || (s.tags && s.tags.length) || s.note) {{
+        out[s.id] = {{ pinned: Boolean(s.pinned), tags: s.tags || [], note: s.note || '' }};
+      }}
+    }}
+    localStorage.setItem(DEMO_ANNOT_KEY, JSON.stringify(out));
+  }} catch (_) {{}}
+}}
+
+function normalizeClientTag(raw) {{
+  return String(raw || '').trim().replace(/^#+/, '').toLowerCase().replace(/[^\\w.\\-\\u4e00-\\u9fff]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+}}
+
+async function saveSessionAnnotation(sid, patch) {{
+  if (DEMO) {{
+    const target = DEMO.sessions.find(x => x.id === sid);
+    if (!target) return null;
+    if (typeof patch.pinned === 'boolean') target.pinned = patch.pinned;
+    let tags = Array.isArray(target.tags) ? target.tags.slice() : [];
+    if (Array.isArray(patch.add_tags)) {{
+      for (const raw of patch.add_tags) {{
+        const t = normalizeClientTag(raw);
+        if (t && !tags.includes(t) && tags.length < 20) tags.push(t);
+      }}
+    }}
+    if (Array.isArray(patch.remove_tags)) {{
+      const rm = new Set(patch.remove_tags.map(normalizeClientTag));
+      tags = tags.filter(t => !rm.has(t));
+    }}
+    target.tags = tags;
+    if (typeof patch.note === 'string') target.note = patch.note.trim().slice(0, 1000);
+    persistDemoAnnotations();
+    return {{ session_id: sid, pinned: Boolean(target.pinned), tags: target.tags, note: target.note || '' }};
+  }}
+  const res = await fetch(`/api/sessions/${{encodeURIComponent(sid)}}/annotate`, {{
+    method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify(patch),
+  }});
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }}
@@ -802,9 +904,12 @@ function demoApi(path) {{
     const ag = u.searchParams.get('agent') || '';
     const since = u.searchParams.get('since') || '';
     const hasErr = ['1', 'true', 'yes'].includes(u.searchParams.get('has_errors') || '');
+    const pinnedOnly = ['1', 'true', 'yes'].includes(u.searchParams.get('pinned') || '');
     const cutoff = demoSinceCutoff(since);
     return DEMO.sessions
-      .filter(s => (!ag || s.agent === ag) && (!hasErr || (s.error_count || 0) > 0) && (!cutoff || String(s.updated_at || '') >= cutoff))
+      .filter(s => (!ag || s.agent === ag) && (!hasErr || (s.error_count || 0) > 0) && (!pinnedOnly || Boolean(s.pinned)) && (!cutoff || String(s.updated_at || '') >= cutoff))
+      .slice()
+      .sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
       .map(({{turns, commands_run, ...summary}}) => summary);
   }}
   if (u.pathname === '/api/search') {{
@@ -922,13 +1027,13 @@ function renderList() {{
       </div>`).join('');
   }} else {{
     const visible = state.sessions
-      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.projectFilter || (s.project || '(unknown)') === state.projectFilter) && (!state.errorsOnly || (s.error_count || 0) > 0))
+      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.projectFilter || (s.project || '(unknown)') === state.projectFilter) && (!state.errorsOnly || (s.error_count || 0) > 0) && (!state.pinnedOnly || Boolean(s.pinned)))
       .slice()
       .sort((a, b) => {{
         if (state.sortBy === 'cost') return (b.estimated_cost_usd || 0) - (a.estimated_cost_usd || 0);
         if (state.sortBy === 'tokens') return ((b.usage?.total_tokens) || 0) - ((a.usage?.total_tokens) || 0);
         if (state.sortBy === 'errors') return (b.error_count || 0) - (a.error_count || 0);
-        return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+        return (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
       }});
     countEl.textContent = `${{visible.length}} session(s)`;
     if (!visible.length) {{
@@ -938,6 +1043,7 @@ function renderList() {{
     listEl.innerHTML = visible.map(s => `
       <div class="s-item ${{state.selectedId === s.id ? 'active' : ''}}" data-id="${{esc(s.id)}}">
         <div class="s-row1">
+          ${{s.pinned ? '<span class="pin-star" title="Pinned">★</span>' : ''}}
           <span class="agent-tag" style="background:${{agentColor(s.agent)}}">${{esc(s.agent)}}</span>
           <span class="s-proj">${{esc(s.project)}}</span>
           <span class="s-time">${{fmtDate(s.updated_at)}}</span>
@@ -950,6 +1056,7 @@ function renderList() {{
           <span>$${{(s.estimated_cost_usd||0).toFixed(2)}}</span>
           ${{s.error_count ? `<span class="s-err">${{s.error_count}} err</span>` : ''}}
         </div>
+        ${{(s.tags && s.tags.length) ? `<div class="s-tags">${{s.tags.slice(0, 4).map(t => `<span class="s-tag-chip">#${{esc(t)}}</span>`).join('')}}</div>` : ''}}
       </div>`).join('');
   }}
   listEl.querySelectorAll('.s-item').forEach(node => node.addEventListener('click', () => {{
@@ -1132,6 +1239,7 @@ function renderSessionDetail() {{
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn ${{s.pinned ? 'pinned-btn' : ''}}" id="btn-pin-session" title="Pin / bookmark session (s)">${{s.pinned ? '★ Pinned' : '☆ Pin'}}</button>
           <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
           <button class="btn" id="btn-open-pr-notes" title="Generate ready-to-paste GitHub PR 'Why' notes (p)">PR Notes (p)</button>
           <button class="btn" id="btn-copy-resume" title="Copy native resume or teleport command (r)">Resume (r)</button>
@@ -1150,6 +1258,13 @@ function renderSessionDetail() {{
       ${{s.diagnostics && s.diagnostics.findings && s.diagnostics.findings.length ? `<div class="chart-card" style="border-color:rgba(245,158,11,0.45)"><div class="chart-head"><span style="color:var(--warn);font-weight:700">Friction Radar (${{s.diagnostics.findings.length}} finding${{s.diagnostics.findings.length>1?'s':''}})</span><span>Grade ${{esc(s.diagnostics.grade)}} (${{s.diagnostics.score}}/100)</span></div>${{s.diagnostics.findings.map(f => `<div style="font-size:12px;margin-top:4px"><strong style="color:${{f.severity==='high'?'var(--err)':'var(--warn)'}}">${{esc(f.title)}}</strong> — <span style="color:var(--text-2)">${{esc(f.detail)}}</span></div>`).join('')}}</div>` : ''}}
       ${{renderTokenWaterfall(s.turns || [])}}
       ${{filesHtml ? `<div class="files-strip"><span class="files-label">Files (click for cross-agent blame):</span>${{filesHtml}}</div>` : ''}}
+      <div class="annot-bar">
+        <span class="files-label">Tags:</span>
+        ${{(s.tags || []).map(t => `<span class="annot-tag">#${{esc(t)}}<button type="button" data-rm-tag="${{esc(t)}}" title="Remove tag">×</button></span>`).join('')}}
+        <input id="tag-add-input" class="annot-input" type="text" placeholder="+ add tag" title="Type a tag and press Enter" />
+        <input id="session-note-input" class="note-input" type="text" placeholder="Personal note (survives re-sync)…" value="${{esc(s.note || '')}}" />
+        <span id="annot-saved-msg" style="font-size:11px;color:var(--ok);font-family:var(--mono);display:none">Saved ✓</span>
+      </div>
       <div class="detail-bar">
         <button class="tab-btn ${{state.turnFilter==='all'?'active':''}}" data-tf="all">All Turns (${{s.turn_count}})</button>
         <button class="tab-btn ${{state.turnFilter==='user'?'active':''}}" data-tf="user">User Prompts</button>
@@ -1184,6 +1299,54 @@ function renderSessionDetail() {{
     }}
     renderSessionDetail();
   }}));
+  document.getElementById('btn-pin-session').addEventListener('click', async () => {{
+    const updated = await saveSessionAnnotation(s.id, {{ pinned: !s.pinned }});
+    if (!updated) return;
+    s.pinned = updated.pinned;
+    const row = state.sessions.find(x => x.id === s.id);
+    if (row) row.pinned = updated.pinned;
+    renderList();
+    renderSessionDetail();
+  }});
+  pane.querySelectorAll('[data-rm-tag]').forEach(btn => btn.addEventListener('click', async () => {{
+    const updated = await saveSessionAnnotation(s.id, {{ remove_tags: [btn.dataset.rmTag] }});
+    if (!updated) return;
+    s.tags = updated.tags;
+    const row = state.sessions.find(x => x.id === s.id);
+    if (row) row.tags = updated.tags;
+    renderList();
+    renderSessionDetail();
+  }}));
+  const tagInp = document.getElementById('tag-add-input');
+  tagInp.addEventListener('keydown', async e => {{
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const val = tagInp.value.trim();
+    if (!val) return;
+    const updated = await saveSessionAnnotation(s.id, {{ add_tags: val.split(/[\\s,]+/).filter(Boolean) }});
+    if (!updated) return;
+    s.tags = updated.tags;
+    const row = state.sessions.find(x => x.id === s.id);
+    if (row) row.tags = updated.tags;
+    renderList();
+    renderSessionDetail();
+  }});
+  const noteInp = document.getElementById('session-note-input');
+  let lastSavedNote = s.note || '';
+  const commitNote = async () => {{
+    const cur = noteInp.value.trim();
+    if (cur === lastSavedNote) return;
+    const updated = await saveSessionAnnotation(s.id, {{ note: cur }});
+    if (!updated) return;
+    lastSavedNote = updated.note;
+    s.note = updated.note;
+    const row = state.sessions.find(x => x.id === s.id);
+    if (row) row.note = updated.note;
+    const msg = document.getElementById('annot-saved-msg');
+    if (msg) {{ msg.style.display = 'inline'; setTimeout(() => msg.style.display = 'none', 1200); }}
+  }};
+  noteInp.addEventListener('blur', commitNote);
+  noteInp.addEventListener('keydown', e => {{ if (e.key === 'Enter') {{ e.preventDefault(); noteInp.blur(); }} }});
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-open-pr-notes').addEventListener('click', openPrNotesModal);
   document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
@@ -1596,6 +1759,7 @@ async function fetchSessions() {{
   const params = new URLSearchParams({{ limit: '200', sort: state.sortBy }});
   if (state.sinceFilter) params.set('since', state.sinceFilter);
   if (state.errorsOnly) params.set('has_errors', '1');
+  if (state.pinnedOnly) params.set('pinned', '1');
   state.sessions = await apiGet('/api/sessions?' + params.toString());
 }}
 
@@ -1616,6 +1780,7 @@ async function refreshList() {{
 }}
 
 async function boot() {{
+  hydrateDemoAnnotations();
   await fetchSessions();
   renderProjectOptions();
   renderChips();
@@ -1632,6 +1797,12 @@ document.getElementById('global-search').addEventListener('input', e => {{
   searchTimer = setTimeout(refreshList, 140);
 }});
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
+document.getElementById('btn-pinned-only').addEventListener('click', async e => {{
+  state.pinnedOnly = !state.pinnedOnly;
+  e.target.classList.toggle('pin-active', state.pinnedOnly);
+  await fetchSessions();
+  await refreshList();
+}});
 document.getElementById('btn-errors-only').addEventListener('click', async e => {{
   state.errorsOnly = !state.errorsOnly;
   e.target.classList.toggle('err-active', state.errorsOnly);
@@ -2006,6 +2177,8 @@ document.addEventListener('keydown', e => {{
   }}
   if (inInput) return;
   if (e.key === 't') document.getElementById('btn-theme').click();
+  else if (e.key === 'b') document.getElementById('btn-pinned-only').click();
+  else if (e.key === 's') document.getElementById('btn-pin-session')?.click();
   else if (e.key === 'f') document.getElementById('btn-errors-only').click();
   else if (e.key === 'h') openHandoffModal();
   else if (e.key === 'p') openPrNotesModal();

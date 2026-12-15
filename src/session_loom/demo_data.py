@@ -369,11 +369,28 @@ def generate_demo_html(output_path: Path) -> Path:
             "slack": format_digest(dig_7, fmt="slack"),
         }
 
+    demo_annotations: dict[str, dict[str, Any]] = {
+        "claude:a91f4c20-8e31-41b2": {
+            "pinned": True,
+            "tags": ["redis", "incident"],
+            "note": "Root cause: SET NX without fencing token allowed split-brain writes.",
+        },
+        "codex:019df41b-7c02-71a0": {
+            "pinned": True,
+            "tags": ["architecture", "handoff"],
+            "note": "Clean cross-agent handoff from Claude Code into Codex CLI.",
+        },
+    }
+
     redacted_sessions: list[dict[str, Any]] = []
     handoffs: dict[str, dict[str, str]] = {}
     for s in samples:
         payload, _ = redact_session_payload(s, redact=True)
         payload["diagnostics"] = diagnose_session(s)
+        ann = demo_annotations.get(s.id, {})
+        payload["pinned"] = bool(ann.get("pinned", False))
+        payload["tags"] = list(ann.get("tags", []))
+        payload["note"] = str(ann.get("note", ""))
         redacted_sessions.append(payload)
         handoffs[s.id] = {
             "markdown": generate_handoff(s, fmt="markdown", redact=True),

@@ -128,9 +128,32 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     recent_st = json.loads(capsys.readouterr().out)
     assert recent_st["total_sessions"] == 2
 
+    # pin / tag / list --pinned --tag / unpin
+    assert main([*base, "pin", "a91f4c20", "--note", "Golden Redis fix", "--json"]) == 0
+    pin_out = json.loads(capsys.readouterr().out)
+    assert pin_out["pinned"] is True
+    assert pin_out["note"] == "Golden Redis fix"
+
+    assert main([*base, "tag", "a91f4c20", "+incident", "+redis", "--json"]) == 0
+    tag_out = json.loads(capsys.readouterr().out)
+    assert tag_out["tags"] == ["incident", "redis"]
+
+    assert main([*base, "tag", "--list", "--json"]) == 0
+    all_tags = json.loads(capsys.readouterr().out)
+    assert any(t["tag"] == "incident" and t["count"] == 1 for t in all_tags)
+
+    assert main([*base, "list", "--pinned", "--tag", "redis", "--json"]) == 0
+    pinned_listed = json.loads(capsys.readouterr().out)
+    assert len(pinned_listed) == 1
+    assert pinned_listed[0]["id"].startswith("claude:a91f4c20")
+
+    assert main([*base, "unpin", "a91f4c20", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["pinned"] is False
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
         comp_out = capsys.readouterr().out
         assert "session-loom" in comp_out
         assert "pr-notes" in comp_out
+        assert "pin" in comp_out

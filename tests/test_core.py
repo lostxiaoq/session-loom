@@ -140,6 +140,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "generate_pr_notes",
             "get_work_digest",
             "get_waste_leaderboard",
+            "annotate_session",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -202,6 +203,44 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         distill_md = distill_res["result"]["content"][0]["text"]
         assert "Distilled Project Memory" in distill_md
         assert "redis_lock.py" in distill_md
+
+        ann_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "annotate_session",
+                    "arguments": {
+                        "session_id": "a91f4c20",
+                        "pinned": True,
+                        "add_tags": ["incident", "#Redis"],
+                        "note": "Fencing token decision",
+                    },
+                },
+            }
+        )
+        assert ann_res is not None and not ann_res["result"]["isError"]
+        ann_data = json.loads(ann_res["result"]["content"][0]["text"])
+        assert ann_data["pinned"] is True
+        assert ann_data["tags"] == ["incident", "redis"]
+        assert ann_data["note"] == "Fencing token decision"
+
+        pinned_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_recent_sessions",
+                    "arguments": {"pinned_only": True, "tag": "redis"},
+                },
+            }
+        )
+        assert pinned_res is not None and not pinned_res["result"]["isError"]
+        pinned_items = json.loads(pinned_res["result"]["content"][0]["text"])["sessions"]
+        assert len(pinned_items) == 1
+        assert pinned_items[0]["id"].startswith("claude:a91f4c20")
 
 
 def test_archive_vault_and_claude_retention_guard(tmp_path: Path) -> None:
@@ -574,6 +613,55 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "renderTurnMarkdown" in html
                 assert "project-select" in html
                 assert "turn-find-input" in html
+                assert "btn-pinned-only" in html
+                assert "btn-pin-session" in html
+                assert "tag-add-input" in html
+                assert "session-note-input" in html
+
+            # Annotate via POST /api/sessions/<id>/annotate & verify persistence across re-upsert
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/annotate",
+                data=json.dumps(
+                    {
+                        "pinned": True,
+                        "add_tags": ["Incident", "redis-lock"],
+                        "note": "Key root cause verified",
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as r:
+                ann = json.loads(r.read().decode("utf-8"))
+                assert ann["pinned"] is True
+                assert ann["tags"] == ["incident", "redis-lock"]
+                assert ann["note"] == "Key root cause verified"
+
+            # Re-upsert session (simulating sync) — annotations MUST survive!
+            claude_sample = [s for s in build_sample_sessions() if s.agent == "claude"][0]
+            store.upsert_session(claude_sample)
+            store._conn.commit()
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions?pinned=1&tag=redis-lock",
+                timeout=5,
+            ) as r:
+                pinned_list = json.loads(r.read().decode("utf-8"))
+                assert len(pinned_list) == 1
+                assert pinned_list[0]["pinned"] is True
+                assert "redis-lock" in pinned_list[0]["tags"]
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/tags", timeout=5) as r:
+                tags_resp = json.loads(r.read().decode("utf-8"))
+                assert any(t["tag"] == "redis-lock" and t["count"] == 1 for t in tags_resp)
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2",
+                timeout=5,
+            ) as r:
+                detail_resp = json.loads(r.read().decode("utf-8"))
+                assert detail_resp["pinned"] is True
+                assert detail_resp["note"] == "Key root cause verified"
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/export?format=json",

@@ -71,9 +71,10 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handof
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
 
-# 8. Export a self-contained HTML replay or Obsidian-ready Markdown transcript (auto-redacted)
+# 8. Export a self-contained HTML replay, Obsidian-ready Markdown, or redacted JSON transcript
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o notes.md
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.json
 
 # 9. Compare two sessions side by side (e.g. Claude Code vs Codex on the same feature)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <left-id> <right-id>
@@ -81,7 +82,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <
 # 10. Live-watch active coding agents with real-time friction alerts & optional vault auto-archive
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom watch --auto-archive
 
-# 11. Run environment diagnostics across all 10 agent paths, index DB, vault & retention shield
+# 11. Run environment diagnostics across all 14 agent paths, index DB, vault & retention shield
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom doctor
 
 # 12. Generate a shareable 1200x630 'AI Coding Footprint' SVG card (dark or light theme)
@@ -99,6 +100,11 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom resume
 
 # 16. Daily standup or weekly engineering digest grouped by project (Markdown / Slack / JSON)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom digest --days 1 --format slack
+
+# 17. Pin key sessions, add persistent tags & personal notes (preserved across future syncs)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom pin <session-id> --note "Root cause verified"
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tag <session-id> +incident +redis
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom list --pinned --tag redis
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -155,10 +161,11 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (12 total):
+Exposed MCP tools (13 total):
 - `search_sessions(query, agent?, project?, since?, limit?)` — FTS5 + CJK full-text search across all indexed agents
-- `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, limit?)` — sessions sorted by recency, cost, tokens, or errors
-- `get_waste_leaderboard(agent?, limit?)` — top friction & token-burn hotspots across all agents
+- `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)` — sessions sorted by recency, cost, tokens, or errors, with pinned & tag filters
+- `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)` — pin/bookmark sessions, add/remove tags, and attach persistent personal notes
+- `get_waste_leaderboard(agent?, since?, limit?)` — top friction & token-burn hotspots across all agents
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block
 - `get_work_digest(days?, project?, format?)` — deterministic daily standup or weekly engineering digest grouped by project
@@ -167,7 +174,7 @@ Exposed MCP tools (12 total):
 - `get_session_handoff(session_id, token_budget?)` — deterministic, auto-redacted handoff brief
 - `get_session_trace(session_id, max_turns?)` — redacted turn-by-turn tool & response trace
 - `diagnose_session(session_id)` — detect retry loops, file thrashing, error bursts & cache waste
-- `get_usage_analytics(agent?)` — cross-agent token, cache hit ratio, and project breakdown
+- `get_usage_analytics(agent?, since?)` — cross-agent token, cache hit ratio, and project breakdown
 
 ---
 
@@ -185,10 +192,14 @@ Exposed MCP tools (12 total):
 | `/` | Focus global cross-agent search |
 | `j` / `k` | Navigate sessions |
 | `h` | Open Cross-Agent Handoff modal (Markdown / XML / JSON + token budget slider) |
+| `p` | Open GitHub PR "AI Context & Why" Notes modal (auto-redacted, optional `<details>`) |
 | `r` | Copy native Resume or cross-agent Teleport command to clipboard |
 | `c` | Open Cross-Agent Session Diff / Compare modal |
 | `d` | Open `AGENTS.md` Project Memory Distiller |
 | `e` | Download standalone redacted HTML replay |
+| `s` | Pin / unpin the currently open session |
+| `b` | Toggle `★ Pinned` sidebar filter |
+| `f` | Toggle `Errors`-only sidebar filter |
 | `t` | Toggle dark carbon / warm paper theme |
 | `?` | Show interactive keyboard shortcuts cheat sheet |
 | `Esc` | Close modal / blur search |
