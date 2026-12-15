@@ -280,6 +280,39 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .turn-copy:hover { border-color: var(--accent); color: var(--text); }
 .turn-role { font-weight: 700; text-transform: uppercase; color: var(--text); letter-spacing: .04em; }
 .turn-body { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; color: var(--text); }
+.turn-md { margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--text); word-break: break-word; }
+.turn-md p { margin: 0 0 8px; white-space: pre-wrap; }
+.turn-md p:last-child { margin-bottom: 0; }
+.turn-md h3, .turn-md h4 { margin: 10px 0 6px; font-size: 14px; font-weight: 700; color: var(--text); }
+.turn-md code {
+  font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 4px;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+}
+.code-block {
+  margin: 8px 0; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg); overflow: hidden;
+}
+.code-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 4px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 11px; color: var(--muted);
+}
+.code-copy {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 7px; font-size: 10.5px; font-family: var(--mono); cursor: pointer;
+}
+.code-copy:hover { border-color: var(--accent); color: var(--text); }
+.code-block pre {
+  margin: 0; padding: 10px 12px; overflow-x: auto; font-family: var(--mono);
+  font-size: 12px; line-height: 1.5; color: var(--text);
+}
+.code-block pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.install-item {
+  margin-bottom: 12px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg);
+}
+.install-item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 650; color: var(--text); }
+.install-item code { display: block; font-family: var(--mono); font-size: 12px; color: var(--ok); overflow-x: auto; white-space: pre; }
 details.think {
   margin-top: 9px; background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 7px; padding: 6px 10px;
@@ -375,6 +408,7 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
+      <button class="btn primary" id="btn-install-local" style="display:none" title="Run session-loom on your own 14 local agents in 1 command">Run Locally</button>
       <button class="btn" id="btn-compare" title="Compare two sessions side by side (c)">Compare</button>
       <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill</button>
       <button class="btn" id="btn-stats">Analytics</button>
@@ -521,6 +555,7 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px;width:90px"><strong>/</strong></td><td style="padding:7px 6px;color:var(--text-2)">Focus global cross-agent search</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>j / k</strong></td><td style="padding:7px 6px;color:var(--text-2)">Next / previous session</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>h</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Handoff Brief</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>p</strong></td><td style="padding:7px 6px;color:var(--text-2)">Generate GitHub PR "Why" Notes</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>r</strong></td><td style="padding:7px 6px;color:var(--text-2)">Copy native Resume / Teleport command</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>c</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Session Diff / Compare</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>d</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open AGENTS.md Project Memory Distiller</td></tr>
@@ -530,6 +565,55 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
           <tr><td style="padding:7px 6px"><strong>? / Esc</strong></td><td style="padding:7px 6px;color:var(--text-2)">Show this help / close active modal</td></tr>
         </tbody>
       </table>
+    </div>
+  </div>
+</div>
+
+<!-- PR Notes ("Why These Changes Were Made") Modal -->
+<div class="modal-backdrop" id="pr-notes-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>GitHub PR "AI Context &amp; Why" Notes (Auto-Redacted)</strong>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" id="btn-copy-pr-notes">Copy for GitHub PR</button>
+        <button class="btn" data-close="pr-notes-modal">Close</button>
+      </div>
+    </div>
+    <div class="modal-controls">
+      <label style="font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="pr-notes-collapsible" /> Wrap in collapsible <code>&lt;details&gt;</code> block
+      </label>
+      <span style="font-size:12px;color:var(--muted)">Ready to paste into your PR description — zero LLM API cost.</span>
+    </div>
+    <div class="modal-body"><pre id="pr-notes-text"></pre></div>
+  </div>
+</div>
+
+<!-- Run Locally Modal (Demo Mode) -->
+<div class="modal-backdrop" id="install-modal">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-head">
+      <strong>Run session-loom Locally (Zero Dependencies)</strong>
+      <button class="btn" data-close="install-modal">Close</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0 0 12px;font-size:13px;color:var(--text-2)">Python 3.10+ stdlib + SQLite FTS5 only. Auto-discovers all <strong>14 local AI coding agents</strong> (Claude Code, Codex, Cursor, Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo Code, Continue, OpenCode, Aider, Pi, Hermes).</p>
+      <div class="install-item">
+        <div class="install-item-head"><span>1. Launch Local Web UI Instantly (via uvx)</span><button type="button" class="btn copy-cmd-btn" data-cmd="uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui">Copy</button></div>
+        <code>uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui</code>
+      </div>
+      <div class="install-item">
+        <div class="install-item-head"><span>2. Or Install Globally with 1-Line Script</span><button type="button" class="btn copy-cmd-btn" data-cmd="curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install.sh | sh">Copy</button></div>
+        <code>curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install.sh | sh</code>
+      </div>
+      <div class="install-item">
+        <div class="install-item-head"><span>3. Stop Claude Code 30-Day Silent Purge + Snapshot Vault</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom guard --fix &amp;&amp; session-loom archive">Copy</button></div>
+        <code>session-loom guard --fix &amp;&amp; session-loom archive</code>
+      </div>
+      <div class="install-item">
+        <div class="install-item-head"><span>4. Connect All Agents via 12-Tool MCP Server</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom setup-mcp --apply">Copy</button></div>
+        <code>session-loom setup-mcp --apply</code>
+      </div>
     </div>
   </div>
 </div>
@@ -557,6 +641,7 @@ const demoEl = document.getElementById('loom-demo-bundle');
 const DEMO = demoEl ? JSON.parse(demoEl.textContent) : null;
 if (DEMO) {
   document.getElementById('mode-badge').style.display = 'inline-block';
+  document.getElementById('btn-install-local').style.display = 'inline-flex';
   document.getElementById('demo-strip').classList.add('visible');
   document.getElementById('btn-sync').style.display = 'none';
   document.getElementById('btn-live').style.display = 'none';
@@ -725,7 +810,7 @@ function demoApi(path) {
     }
     return hits;
   }
-  const m = u.pathname.match(/^\/api\/sessions\/([^/]+)(\/handoff)?$/);
+  const m = u.pathname.match(/^\/api\/sessions\/([^/]+)(\/handoff|\/pr-notes)?$/);
   if (m) {
     const sid = decodeURIComponent(m[1]);
     const sess = DEMO.sessions.find(s => s.id === sid);
@@ -736,6 +821,10 @@ function demoApi(path) {
       const raw = (DEMO.handoffs[sid] && DEMO.handoffs[sid][fmt]) || DEMO.handoffs[sid]?.markdown || '';
       const maxChars = Math.max(400, Math.floor(budget * 3.6));
       return { handoff: raw.length > maxChars ? raw.slice(0, maxChars - 14) + '\n… [truncated]' : raw };
+    }
+    if (m[2] === '/pr-notes') {
+      const collapsible = ['1', 'true', 'yes'].includes(u.searchParams.get('collapsible') || '');
+      return { session_id: sid, markdown: buildClientPrNotes(sess, collapsible) };
     }
     return sess;
   }
@@ -855,6 +944,54 @@ function renderTokenWaterfall(turns) {
     </div>`;
 }
 
+function renderTurnMarkdown(raw) {
+  if (!raw) return '';
+  const parts = String(raw).split(/(```[a-zA-Z0-9_-]*\n[\s\S]*?```)/g);
+  return '<div class="turn-md">' + parts.map(part => {
+    if (!part) return '';
+    const cm = part.match(/^```([a-zA-Z0-9_-]*)\n([\s\S]*?)```$/);
+    if (cm) {
+      const lang = cm[1] || 'text';
+      const code = cm[2].replace(/\n$/, '');
+      return `<div class="code-block"><div class="code-head"><span>${esc(lang)}</span><button type="button" class="code-copy">Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+    }
+    const safe = esc(part)
+      .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
+      .replace(/^##\s+(.+)$/gm, '<h3>$1</h3>')
+      .replace(/\*\*([^\*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    return safe.split(/\n\n+/).filter(Boolean).map(p => p.startsWith('<h') ? p : `<p>${p}</p>`).join('');
+  }).join('') + '</div>';
+}
+
+function buildClientPrNotes(sess, collapsible) {
+  const firstUser = (sess.turns || []).find(t => t.role === 'user' && t.text);
+  const edited = sess.files_edited || [];
+  const cmds = [];
+  for (const t of (sess.turns || [])) {
+    for (const tc of (t.tool_calls || [])) {
+      if (tc.kind === 'shell' && tc.arguments_preview && !tc.is_error) cmds.push(tc.arguments_preview);
+    }
+  }
+  const lines = [
+    '## AI Context & Why (Generated by session-loom)',
+    '',
+    `- **Agent**: \`${sess.agent}\` (${sess.model || 'n/a'})${sess.git_branch ? ' · **Branch**: `' + sess.git_branch + '`' : ''}`,
+    `- **Project**: \`${sess.project}\` · **Tokens**: ${fmtTok(sess.usage?.total_tokens || 0)} (cache hit ${Math.round((sess.usage?.cache_hit_ratio || 0) * 100)}%) · **Est. Cost**: $${(sess.estimated_cost_usd || 0).toFixed(3)}`,
+    '',
+    '### Intent / Why',
+    `> ${(firstUser?.text || sess.title || '').replace(/\n/g, ' ').slice(0, 320)}`,
+  ];
+  if (edited.length) {
+    lines.push('', '### Files Modified', ...edited.slice(0, 12).map(f => `- \`${f}\``));
+  }
+  if (cmds.length) {
+    lines.push('', '### Verification Commands Run', ...[...new Set(cmds)].slice(0, 6).map(c => `- \`${c}\``));
+  }
+  const body = lines.join('\n');
+  return collapsible ? `<details>\n<summary>AI Context &amp; Why (${sess.agent} · ${sess.turn_count} turns)</summary>\n\n${body}\n\n</details>` : body;
+}
+
 function renderSessionDetail() {
   const pane = document.getElementById('main-pane');
   const s = state.selectedSession;
@@ -897,7 +1034,7 @@ function renderSessionDetail() {
             <button type="button" class="turn-copy" data-copy-turn="${t.index}" title="Copy turn as clean Markdown">Copy</button>
           </span>
         </div>
-        ${t.text ? `<pre class="turn-body">${esc(t.text)}</pre>` : ''}
+        ${t.text ? renderTurnMarkdown(t.text) : ''}
         ${thinkHtml}
         ${toolsHtml ? `<div class="tc-list">${toolsHtml}</div>` : ''}
       </article>`;
@@ -919,6 +1056,7 @@ function renderSessionDetail() {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
+          <button class="btn" id="btn-open-pr-notes" title="Generate ready-to-paste GitHub PR 'Why' notes (p)">PR Notes (p)</button>
           <button class="btn" id="btn-copy-resume" title="Copy native resume or teleport command (r)">Resume (r)</button>
           <button class="btn" id="btn-export-html">Export HTML (e)</button>
           <button class="btn" id="btn-export-md">Export .md</button>
@@ -974,7 +1112,15 @@ function renderSessionDetail() {
     btn.textContent = 'Copied ✓';
     setTimeout(() => btn.textContent = 'Copy', 1400);
   }));
+  pane.querySelectorAll('.code-copy').forEach(btn => btn.addEventListener('click', async () => {
+    const code = btn.closest('.code-block')?.querySelector('pre code')?.textContent || '';
+    if (!code) return;
+    await navigator.clipboard.writeText(code);
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy', 1400);
+  }));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
+  document.getElementById('btn-open-pr-notes').addEventListener('click', openPrNotesModal);
   document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
   document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
   document.getElementById('btn-export-md').addEventListener('click', downloadMarkdown);
@@ -1731,6 +1877,34 @@ if (DEMO) {
   });
 }
 
+async function openPrNotesModal() {
+  if (!state.selectedId) return;
+  document.getElementById('pr-notes-modal').classList.add('open');
+  await refreshPrNotes();
+}
+
+async function refreshPrNotes() {
+  if (!state.selectedId) return;
+  const col = document.getElementById('pr-notes-collapsible').checked ? '1' : '0';
+  const res = await apiGet(`/api/sessions/${encodeURIComponent(state.selectedId)}/pr-notes?collapsible=${col}`);
+  document.getElementById('pr-notes-text').textContent = res.markdown || '';
+}
+
+document.getElementById('pr-notes-collapsible').addEventListener('change', refreshPrNotes);
+document.getElementById('btn-copy-pr-notes').addEventListener('click', async e => {
+  await navigator.clipboard.writeText(document.getElementById('pr-notes-text').textContent);
+  e.target.textContent = 'Copied ✓';
+  setTimeout(() => e.target.textContent = 'Copy for GitHub PR', 1600);
+});
+document.getElementById('btn-install-local').addEventListener('click', () => {
+  document.getElementById('install-modal').classList.add('open');
+});
+document.querySelectorAll('.copy-cmd-btn').forEach(btn => btn.addEventListener('click', async () => {
+  await navigator.clipboard.writeText(btn.dataset.cmd || '');
+  btn.textContent = 'Copied ✓';
+  setTimeout(() => btn.textContent = 'Copy', 1400);
+}));
+
 // Demo quick-try buttons
 document.getElementById('try-blame').addEventListener('click', () => openBlameModal('src/locks/redis_lock.py'));
 document.getElementById('try-distill').addEventListener('click', () => openDistillModal('payment-api'));
@@ -1761,6 +1935,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 't') document.getElementById('btn-theme').click();
   else if (e.key === 'f') document.getElementById('btn-errors-only').click();
   else if (e.key === 'h') openHandoffModal();
+  else if (e.key === 'p') openPrNotesModal();
   else if (e.key === 'd') openDistillModal();
   else if (e.key === 'c') openCompareModal();
   else if (e.key === 'r') copyResumeCommand();

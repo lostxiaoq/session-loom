@@ -20,6 +20,7 @@ from .distill import blame_file, distill_project_memory
 from .doctor import run_doctor
 from .exporter import export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
+from .pr_notes import generate_pr_notes
 from .redactor import redact_str
 from .store import SessionStore
 from .ui_template import render_app_html
@@ -196,6 +197,18 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                     budget = int((qs.get("budget") or ["1800"])[0])
                     brief = generate_handoff(sess, token_budget=budget, fmt=fmt, redact=True)
                     self._send_json({"session_id": sess.id, "handoff": brief})
+                    return
+
+                if action == "pr-notes":
+                    collapsible = (qs.get("collapsible") or ["0"])[0] in ("1", "true", "yes")
+                    res = generate_pr_notes(
+                        store,
+                        files=sess.files_edited or None,
+                        branch=sess.git_branch or None,
+                        project=sess.project or None,
+                        collapsible=collapsible,
+                    )
+                    self._send_json({"session_id": sess.id, **res})
                     return
 
                 if action == "export":

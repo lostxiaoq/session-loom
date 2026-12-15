@@ -569,6 +569,17 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "data-an-since" in html
                 assert "btn-open-local" in html
                 assert "renderDailyTrend" in html
+                assert "btn-open-pr-notes" in html
+                assert "btn-install-local" in html
+                assert "renderTurnMarkdown" in html
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/pr-notes?collapsible=1",
+                timeout=5,
+            ) as r:
+                prn = json.loads(r.read().decode("utf-8"))
+                assert "<details>" in prn["markdown"]
+                assert "redis_lock.py" in prn["markdown"]
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/stats?since=2026-12-09T00:00:00Z",
