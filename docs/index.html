@@ -443,6 +443,9 @@ details.think pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-wo
         <span id="list-count">Loading…</span>
         <div class="filter-controls">
           <button type="button" id="btn-errors-only" class="filter-ctrl" title="Show only sessions with tool errors (f)">Errors</button>
+          <select id="project-select" class="filter-ctrl" title="Filter by project" style="max-width:118px">
+            <option value="">All projects</option>
+          </select>
           <select id="since-select" class="filter-ctrl" title="Filter by time window">
             <option value="">All time</option>
             <option value="24h">24h</option>
@@ -653,11 +656,13 @@ const state = {
   stats: null,
   guard: null,
   agentFilter: '',
+  projectFilter: '',
   sinceFilter: '',
   analyticsSince: '',
   errorsOnly: false,
   sortBy: 'recent',
   query: '',
+  turnQuery: '',
   selectedId: null,
   selectedSession: null,
   highlightTurn: null,
@@ -785,11 +790,13 @@ function demoApi(path) {
   if (u.pathname === '/api/search') {
     const q = (u.searchParams.get('q') || '').trim().toLowerCase();
     const ag = u.searchParams.get('agent') || '';
+    const pr = (u.searchParams.get('project') || '').trim().toLowerCase();
     const since = u.searchParams.get('since') || '';
     const cutoff = demoSinceCutoff(since);
     const hits = [];
     for (const s of DEMO.sessions) {
       if (ag && s.agent !== ag) continue;
+      if (pr && String(s.project || '').toLowerCase() !== pr) continue;
       if (cutoff && String(s.updated_at || '') < cutoff) continue;
       for (const t of s.turns) {
         const blob = [t.text, ...(t.tool_calls||[]).map(c => c.name+' '+c.arguments_preview+' '+c.output_preview)].join(' ');
@@ -841,6 +848,24 @@ function demoSinceCutoff(since) {
   return new Date(maxMs - Number(m[1]) * mult).toISOString();
 }
 
+function renderProjectOptions() {
+  const sel = document.getElementById('project-select');
+  if (!sel) return;
+  const counts = {};
+  for (const s of state.sessions) {
+    const p = s.project || '(unknown)';
+    counts[p] = (counts[p] || 0) + 1;
+  }
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const cur = state.projectFilter;
+  sel.innerHTML = [
+    `<option value="">All projects (${entries.length})</option>`,
+    ...entries.map(([p, c]) => `<option value="${esc(p)}">${esc(p)} (${c})</option>`),
+  ].join('');
+  if (cur && counts[cur]) sel.value = cur;
+  else { state.projectFilter = ''; sel.value = ''; }
+}
+
 function renderChips() {
   const counts = {};
   for (const s of state.sessions) counts[s.agent] = (counts[s.agent] || 0) + 1;
@@ -877,7 +902,7 @@ function renderList() {
       </div>`).join('');
   } else {
     const visible = state.sessions
-      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.errorsOnly || (s.error_count || 0) > 0))
+      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.projectFilter || (s.project || '(unknown)') === state.projectFilter) && (!state.errorsOnly || (s.error_count || 0) > 0))
       .slice()
       .sort((a, b) => {
         if (state.sortBy === 'cost') return (b.estimated_cost_usd || 0) - (a.estimated_cost_usd || 0);
@@ -992,26 +1017,20 @@ function buildClientPrNotes(sess, collapsible) {
   return collapsible ? `<details>\n<summary>AI Context &amp; Why (${sess.agent} · ${sess.turn_count} turns)</summary>\n\n${body}\n\n</details>` : body;
 }
 
-function renderSessionDetail() {
-  const pane = document.getElementById('main-pane');
-  const s = state.selectedSession;
-  if (!s) {
-    pane.innerHTML = '<div class="empty">Select a session from the left rail.</div>';
-    return;
-  }
-  const filesHtml = [
-    ...(s.files_edited || []).map(f => `<button class="file-pill edited" data-blame="${esc(f)}" title="Click to trace why this file changed across all agents">✎ ${esc(f)}</button>`),
-    ...(s.files_read || []).filter(f => !(s.files_edited||[]).includes(f)).slice(0, 8).map(f => `<button class="file-pill" data-blame="${esc(f)}" title="Click to trace sessions referencing this file">◦ ${esc(f)}</button>`),
-  ].join('');
-
+function buildTurnsHtml(s) {
+  const tq = (state.turnQuery || '').trim().toLowerCase();
   const filteredTurns = (s.turns || []).filter(t => {
-    if (state.turnFilter === 'user') return t.role === 'user';
-    if (state.turnFilter === 'tools') return (t.tool_calls || []).length > 0;
-    if (state.turnFilter === 'errors') return (t.tool_calls || []).some(tc => tc.is_error);
+    if (state.turnFilter === 'user' && t.role !== 'user') return false;
+    if (state.turnFilter === 'tools' && !(t.tool_calls || []).length) return false;
+    if (state.turnFilter === 'errors' && !(t.tool_calls || []).some(tc => tc.is_error)) return false;
+    if (tq) {
+      const blob = [t.text, t.thinking, ...(t.tool_calls || []).map(c => `${c.name} ${c.arguments_preview} ${c.output_preview}`)].join(' ').toLowerCase();
+      if (!blob.includes(tq)) return false;
+    }
     return true;
   });
 
-  const turnsHtml = filteredTurns.map(t => {
+  return filteredTurns.map(t => {
     const toolsHtml = (t.tool_calls || []).map(tc => `
       <div class="tc ${tc.is_error ? 'err' : ''}">
         <div class="tc-top">
@@ -1039,6 +1058,44 @@ function renderSessionDetail() {
         ${toolsHtml ? `<div class="tc-list">${toolsHtml}</div>` : ''}
       </article>`;
   }).join('');
+}
+
+function bindTurnActions(container, s) {
+  container.querySelectorAll('[data-copy-turn]').forEach(btn => btn.addEventListener('click', async () => {
+    const idx = Number(btn.dataset.copyTurn);
+    const t = (s.turns || []).find(x => x.index === idx);
+    if (!t) return;
+    const lines = [`### Turn #${t.index + 1} (${t.role})${t.model ? ' · ' + t.model : ''}`];
+    if (t.text) lines.push('', t.text);
+    for (const tc of (t.tool_calls || [])) {
+      lines.push('', `- **${tc.name}**${tc.is_error ? ' [ERROR]' : ''}: \`${tc.arguments_preview || ''}\``);
+      if (tc.output_preview) lines.push('  ```text', '  ' + tc.output_preview, '  ```');
+    }
+    await navigator.clipboard.writeText(lines.join('\n'));
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy', 1400);
+  }));
+  container.querySelectorAll('.code-copy').forEach(btn => btn.addEventListener('click', async () => {
+    const code = btn.closest('.code-block')?.querySelector('pre code')?.textContent || '';
+    if (!code) return;
+    await navigator.clipboard.writeText(code);
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy', 1400);
+  }));
+}
+
+function renderSessionDetail() {
+  const pane = document.getElementById('main-pane');
+  const s = state.selectedSession;
+  if (!s) {
+    pane.innerHTML = '<div class="empty">Select a session from the left rail.</div>';
+    return;
+  }
+  const filesHtml = [
+    ...(s.files_edited || []).map(f => `<button class="file-pill edited" data-blame="${esc(f)}" title="Click to trace why this file changed across all agents">✎ ${esc(f)}</button>`),
+    ...(s.files_read || []).filter(f => !(s.files_edited||[]).includes(f)).slice(0, 8).map(f => `<button class="file-pill" data-blame="${esc(f)}" title="Click to trace sessions referencing this file">◦ ${esc(f)}</button>`),
+  ].join('');
+  const turnsHtml = buildTurnsHtml(s);
 
   pane.innerHTML = `
     <div class="detail-head">
@@ -1078,11 +1135,19 @@ function renderSessionDetail() {
         <button class="tab-btn ${state.turnFilter==='user'?'active':''}" data-tf="user">User Prompts</button>
         <button class="tab-btn ${state.turnFilter==='tools'?'active':''}" data-tf="tools">With Tools</button>
         <button class="tab-btn ${state.turnFilter==='errors'?'active':''}" data-tf="errors">Errors (${s.error_count})</button>
+        <input id="turn-find-input" class="filter-ctrl" type="search" placeholder="Find in turns…" value="${esc(state.turnQuery)}" style="margin-left:auto;min-width:155px;padding:4px 8px;font-size:12px" />
       </div>
     </div>
-    <div>${turnsHtml || '<div class="empty">No turns match this filter.</div>'}</div>
+    <div id="turns-container">${turnsHtml || '<div class="empty">No turns match this filter.</div>'}</div>
   `;
 
+  const turnsBox = document.getElementById('turns-container');
+  bindTurnActions(turnsBox, s);
+  document.getElementById('turn-find-input').addEventListener('input', e => {
+    state.turnQuery = e.target.value;
+    turnsBox.innerHTML = buildTurnsHtml(s) || '<div class="empty">No turns match this filter.</div>';
+    bindTurnActions(turnsBox, s);
+  });
   pane.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => {
     state.turnFilter = b.dataset.tf;
     renderSessionDetail();
@@ -1095,29 +1160,9 @@ function renderSessionDetail() {
     state.highlightTurn = idx;
     if (!document.getElementById('turn-' + idx)) {
       state.turnFilter = 'all';
+      state.turnQuery = '';
     }
     renderSessionDetail();
-  }));
-  pane.querySelectorAll('[data-copy-turn]').forEach(btn => btn.addEventListener('click', async () => {
-    const idx = Number(btn.dataset.copyTurn);
-    const t = (s.turns || []).find(x => x.index === idx);
-    if (!t) return;
-    const lines = [`### Turn #${t.index + 1} (${t.role})${t.model ? ' · ' + t.model : ''}`];
-    if (t.text) lines.push('', t.text);
-    for (const tc of (t.tool_calls || [])) {
-      lines.push('', `- **${tc.name}**${tc.is_error ? ' [ERROR]' : ''}: \`${tc.arguments_preview || ''}\``);
-      if (tc.output_preview) lines.push('  ```text', '  ' + tc.output_preview, '  ```');
-    }
-    await navigator.clipboard.writeText(lines.join('\n'));
-    btn.textContent = 'Copied ✓';
-    setTimeout(() => btn.textContent = 'Copy', 1400);
-  }));
-  pane.querySelectorAll('.code-copy').forEach(btn => btn.addEventListener('click', async () => {
-    const code = btn.closest('.code-block')?.querySelector('pre code')?.textContent || '';
-    if (!code) return;
-    await navigator.clipboard.writeText(code);
-    btn.textContent = 'Copied ✓';
-    setTimeout(() => btn.textContent = 'Copy', 1400);
   }));
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-open-pr-notes').addEventListener('click', openPrNotesModal);
@@ -1370,6 +1415,7 @@ async function selectSession(id, highlightTurn = null) {
   state.selectedId = id;
   state.highlightTurn = highlightTurn;
   state.turnFilter = 'all';
+  state.turnQuery = '';
   renderList();
   state.selectedSession = await apiGet('/api/sessions/' + encodeURIComponent(id));
   renderSessionDetail();
@@ -1538,17 +1584,20 @@ async function refreshList() {
   if (q) {
     const params = new URLSearchParams({ q });
     if (state.agentFilter) params.set('agent', state.agentFilter);
+    if (state.projectFilter) params.set('project', state.projectFilter);
     if (state.sinceFilter) params.set('since', state.sinceFilter);
     state.hits = await apiGet('/api/search?' + params.toString());
   } else {
     state.hits = null;
   }
+  renderProjectOptions();
   renderChips();
   renderList();
 }
 
 async function boot() {
   await fetchSessions();
+  renderProjectOptions();
   renderChips();
   renderList();
   if (state.sessions.length) {
@@ -1567,6 +1616,10 @@ document.getElementById('btn-errors-only').addEventListener('click', async e => 
   state.errorsOnly = !state.errorsOnly;
   e.target.classList.toggle('err-active', state.errorsOnly);
   await fetchSessions();
+  await refreshList();
+});
+document.getElementById('project-select').addEventListener('change', async e => {
+  state.projectFilter = e.target.value;
   await refreshList();
 });
 document.getElementById('since-select').addEventListener('change', async e => {

@@ -18,7 +18,7 @@ from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .doctor import format_doctor_text, run_doctor
-from .exporter import export_markdown, export_standalone_html
+from .exporter import export_json, export_markdown, export_standalone_html
 from .handoff import generate_handoff
 from .mcp_server import McpServer
 from .parsers import SUPPORTED_AGENTS
@@ -115,10 +115,10 @@ def build_parser() -> argparse.ArgumentParser:
     # export
     sp_exp = sub.add_parser(
         "export",
-        help="Export a self-contained redacted HTML replay or Markdown transcript (auto-detected by .md/.html).",
+        help="Export a self-contained redacted HTML replay, Markdown, or JSON transcript (auto-detected by .html/.md/.json).",
     )
     sp_exp.add_argument("session_id", help="Session ID or prefix.")
-    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html or .md path.")
+    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html, .md, or .json path.")
     sp_exp.add_argument("--no-redact", action="store_true")
 
     # diff
@@ -467,6 +467,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 out_text = export_markdown(sess, redact=not args.no_redact)
                 args.output.write_text(out_text, encoding="utf-8")
                 print(f"Exported redacted Markdown transcript to {args.output}")
+            elif args.output.suffix.lower() == ".json":
+                out_text = export_json(sess, redact=not args.no_redact)
+                args.output.write_text(out_text, encoding="utf-8")
+                print(f"Exported redacted JSON transcript to {args.output}")
             else:
                 out_text = export_standalone_html(sess, redact=not args.no_redact)
                 args.output.write_text(out_text, encoding="utf-8")

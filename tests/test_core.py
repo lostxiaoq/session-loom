@@ -572,6 +572,17 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "btn-open-pr-notes" in html
                 assert "btn-install-local" in html
                 assert "renderTurnMarkdown" in html
+                assert "project-select" in html
+                assert "turn-find-input" in html
+
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/export?format=json",
+                timeout=5,
+            ) as r:
+                js_out = json.loads(r.read().decode("utf-8"))
+                assert js_out["schema"] == "session-loom/v1"
+                assert js_out["secrets_redacted"] >= 1
+                assert "sk-ant-api03-DemoSecretKey" not in json.dumps(js_out)
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2/pr-notes?collapsible=1",

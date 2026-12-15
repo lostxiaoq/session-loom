@@ -69,14 +69,20 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     diag = json.loads(capsys.readouterr().out)
     assert diag["grade"] in ("A", "B", "C", "D")
 
-    # export HTML & Markdown
+    # export HTML, Markdown & JSON
     html_out = tmp_path / "replay.html"
     md_out = tmp_path / "replay.md"
+    json_out = tmp_path / "replay.json"
     assert main([*base, "export", "a91f4c20", "-o", str(html_out)]) == 0
     assert main([*base, "export", "a91f4c20", "-o", str(md_out)]) == 0
+    assert main([*base, "export", "a91f4c20", "-o", str(json_out)]) == 0
     capsys.readouterr()
     assert "session-loom replay" in html_out.read_text(encoding="utf-8")
     assert md_out.read_text(encoding="utf-8").startswith("---\n")
+    exported_json = json.loads(json_out.read_text(encoding="utf-8"))
+    assert exported_json["schema"] == "session-loom/v1"
+    assert exported_json["secrets_redacted"] >= 1
+    assert exported_json["session"]["id"].startswith("claude:a91f4c20")
 
     # card SVG
     svg_out = tmp_path / "card.svg"

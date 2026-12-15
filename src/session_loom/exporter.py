@@ -41,6 +41,17 @@ def redact_session_payload(session: Session, *, redact: bool = True) -> tuple[di
     return raw, total_redactions
 
 
+def export_json(session: Session, *, redact: bool = True) -> str:
+    """Export an auto-redacted, portable JSON transcript for pipelines and evals."""
+    payload, redaction_count = redact_session_payload(session, redact=redact)
+    envelope = {
+        "schema": "session-loom/v1",
+        "secrets_redacted": redaction_count,
+        "session": payload,
+    }
+    return json.dumps(envelope, indent=2, ensure_ascii=False) + "\n"
+
+
 def export_markdown(session: Session, *, redact: bool = True) -> str:
     """Export an auto-redacted, Obsidian/GitHub-ready Markdown transcript."""
     payload, redaction_count = redact_session_payload(session, redact=redact)

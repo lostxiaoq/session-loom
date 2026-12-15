@@ -18,7 +18,7 @@ from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .doctor import run_doctor
-from .exporter import export_markdown, export_standalone_html, redact_session_payload
+from .exporter import export_json, export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
 from .redactor import redact_str
@@ -213,6 +213,17 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
                 if action == "export":
                     fmt = (qs.get("format") or ["html"])[0]
+                    if fmt == "json":
+                        js_str = export_json(sess, redact=True)
+                        raw = js_str.encode("utf-8")
+                        safe_name = sess.id.replace(":", "_").replace("/", "_") + ".json"
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
                     if fmt == "markdown":
                         md_str = export_markdown(sess, redact=True)
                         raw = md_str.encode("utf-8")
