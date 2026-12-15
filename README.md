@@ -1,6 +1,6 @@
 # session-loom
 
-**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 14 of your AI coding agents, before your transcripts silently vanish after 30 days.**
+**`git blame` tells you *who* changed a line. `session-loom` tells you *why* — across all 16 of your AI coding agents, before your transcripts silently vanish after 30 days.**
 
 [![CI](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml/badge.svg)](https://github.com/lostxiaoq/session-loom/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Try_in_Browser-3b82f6?style=flat)](https://lostxiaoq.github.io/session-loom/)
@@ -17,7 +17,7 @@
 
 1. **Claude Code silently deletes local transcripts after 30 days** (`cleanupPeriodDays` defaults to `30`). Git preserves your diffs, *not* the reasoning, rejected approaches, or debugging traces behind them.
    - `session-loom guard` audits your retention risk and `--fix` safely raises `cleanupPeriodDays` without touching other settings.
-   - `session-loom archive` snapshots every session across all 14 agents into a permanent, deduplicated local vault (`~/.local/share/session-loom/vault/`).
+   - `session-loom archive` snapshots every session across all 16 agents into a permanent, deduplicated local vault (`~/.local/share/session-loom/vault/`).
 2. **The Multi-Agent Context-Switch Tax**: Hit a rate limit in Claude Code and switch to Codex or Cursor?
    - `session-loom handoff --latest` deterministically extracts goal, modified files, commands, failed outputs, and latest state into an auto-redacted brief (Markdown / XML / JSON) — **zero LLM API calls**.
 3. **"Why did this file change?" across every agent**:
@@ -55,7 +55,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom archiv
 # 2. Launch the local interactive Web UI (http://127.0.0.1:4318)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui
 
-# 3. Ask "Why did this file change?" across all 14 coding agents
+# 3. Ask "Why did this file change?" across all 16 coding agents
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom blame redis_lock.py
 
 # 4. Distill a project's multi-agent history into AGENTS.md (zero LLM API cost)
@@ -67,7 +67,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search
 # 6. Generate a redacted, token-budgeted cross-agent handoff brief
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
 
-# 7. Terminal spend, token, cache-hit & friction dashboard across all 14 agents (supports --watch)
+# 7. Terminal spend, token, cache-hit & friction dashboard across all 16 agents (supports --watch)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --since 7d
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
@@ -83,7 +83,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <
 # 10. Live-watch active coding agents with real-time friction alerts & optional vault auto-archive
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom watch --auto-archive
 
-# 11. Run environment diagnostics across all 14 agent paths, index DB, vault & retention shield
+# 11. Run environment diagnostics across all 16 agent paths, index DB, vault & retention shield
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom doctor
 
 # 12. Generate a shareable 1200x630 'AI Coding Footprint' SVG card (dark or light theme)
@@ -121,7 +121,7 @@ curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install
 
 ---
 
-## Supported Coding Agents (14 Auto-Discovered)
+## Supported Coding Agents (16 Auto-Discovered)
 
 | Agent | Default Local Path | Tokens & Cache | Tools & Errors | Thinking |
 | :--- | :--- | :---: | :---: | :---: |
@@ -136,6 +136,8 @@ curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install
 | **Kilo Code** | `Code/User/globalStorage/kilocode.kilo-code/tasks/*/api_conversation_history.json` | — | Yes | — |
 | **Continue.dev** | `~/.continue/sessions/*.json` | — | — | — |
 | **OpenCode** | `~/.local/share/opencode/storage/session/**/*.json` | Yes | Yes | — |
+| **Block Goose** | `~/.local/share/goose/sessions/sessions.db` *(read-only SQLite + legacy `.jsonl`)* | Yes | Yes | Yes |
+| **Charmbracelet Crush** | `.crush/crush.db` + `~/.local/share/crush/crush.db` *(read-only SQLite)* | Yes | Yes | Yes |
 | **Aider** | `.aider.chat.history.md` | — | — | — |
 | **Pi Coding Agent** | `~/.pi/**/sessions/**/*.jsonl` | Yes | Yes | Yes |
 | **Hermes Agent** | `~/.hermes/state.db` *(read-only SQLite)* | Yes | Yes | Yes |

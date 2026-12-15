@@ -24,6 +24,8 @@ AGENT_COLORS: dict[str, str] = {
     "kilo": "#eab308",
     "continue": "#8b5cf6",
     "opencode": "#f59e0b",
+    "goose": "#38bdf8",
+    "crush": "#f472b6",
     "aider": "#84cc16",
     "pi": "#a855f7",
     "hermes": "#14b8a6",

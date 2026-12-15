@@ -571,3 +571,215 @@ def test_derive_title_strips_real_world_boilerplate_and_scheduled_task_paths() -
 
     files_preamble = "Files mentioned by the user:\nImplement OAuth PKCE flow"
     assert derive_title(files_preamble) == "Implement OAuth PKCE flow"
+
+
+def test_discover_and_parse_goose_and_crush(tmp_path: Path) -> None:
+    from session_loom.parsers import default_agent_roots, discover_sources, parse_source
+    from session_loom.parsers.modern import parse_goose_jsonl
+
+    roots = default_agent_roots(tmp_path)
+
+    # 1. Block Goose SQLite (`sessions.db`)
+    goose_dir = roots["goose"]
+    goose_dir.mkdir(parents=True)
+    goose_db = goose_dir / "sessions.db"
+    conn = sqlite3.connect(goose_db)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            session_type TEXT NOT NULL DEFAULT 'user',
+            working_dir TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content_json TEXT NOT NULL,
+            created_timestamp INTEGER NOT NULL,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            tokens INTEGER,
+            metadata_json TEXT
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO sessions VALUES (?, ?, ?, 'user', ?, ?, ?)",
+        ("g-sess-1", "Harden JWT audience check", "", "/workspace/auth-svc", 1765200000, 1765200600),
+    )
+    conn.execute(
+        "INSERT INTO messages (session_id, role, content_json, created_timestamp, tokens, metadata_json) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "g-sess-1",
+            "user",
+            json.dumps([{"type": "text", "text": "Enforce strict JWT aud validation in src/jwt.py"}]),
+            1765200001,
+            40,
+            None,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO messages (session_id, role, content_json, created_timestamp, tokens, metadata_json) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "g-sess-1",
+            "assistant",
+            json.dumps(
+                [
+                    {"type": "thinking", "thinking": "Checking jwt.decode call sites."},
+                    {"type": "text", "text": "Updating src/jwt.py and running pytest."},
+                    {
+                        "type": "toolRequest",
+                        "id": "call-1",
+                        "toolCall": {
+                            "status": "success",
+                            "value": {
+                                "name": "developer__text_editor",
+                                "arguments": {"path": "src/jwt.py", "command": "str_replace"},
+                            },
+                        },
+                    },
+                ]
+            ),
+            1765200010,
+            180,
+            json.dumps({"model": "claude-sonnet-4-5"}),
+        ),
+    )
+    conn.execute(
+        "INSERT INTO messages (session_id, role, content_json, created_timestamp, tokens, metadata_json) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "g-sess-1",
+            "user",
+            json.dumps(
+                [
+                    {
+                        "type": "toolResponse",
+                        "id": "call-1",
+                        "toolResult": {"status": "success", "value": [{"text": "Updated src/jwt.py"}]},
+                    }
+                ]
+            ),
+            1765200012,
+            0,
+            None,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    # 2. Block Goose legacy JSONL fallback
+    legacy_jsonl = tmp_path / "legacy-goose.jsonl"
+    legacy_jsonl.write_text(
+        "\n".join(
+            [
+                json.dumps({"description": "Legacy Goose cleanup", "working_dir": "/workspace/cli"}),
+                json.dumps(
+                    {"role": "user", "created": 1765100000, "content": [{"type": "text", "text": "Fix CLI exit code"}]}
+                ),
+                json.dumps(
+                    {"role": "assistant", "created": 1765100010, "content": [{"type": "text", "text": "Fixed exit code."}]}
+                ),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    legacy_sess = parse_goose_jsonl(legacy_jsonl)
+    assert legacy_sess is not None
+    assert legacy_sess.agent == "goose"
+    assert legacy_sess.project == "cli"
+    assert legacy_sess.title == "Legacy Goose cleanup"
+
+    # 3. Charmbracelet Crush SQLite (`crush.db`)
+    crush_db = roots["crush"]
+    crush_db.parent.mkdir(parents=True)
+    cconn = sqlite3.connect(crush_db)
+    cconn.executescript(
+        """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            parent_session_id TEXT,
+            title TEXT NOT NULL,
+            message_count INTEGER NOT NULL DEFAULT 0,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            completion_tokens INTEGER NOT NULL DEFAULT 0,
+            cost REAL NOT NULL DEFAULT 0.0,
+            updated_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE messages (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            parts TEXT NOT NULL DEFAULT '[]',
+            model TEXT,
+            created_at INTEGER NOT NULL
+        );
+        """
+    )
+    cconn.execute(
+        "INSERT INTO sessions VALUES (?, NULL, ?, 2, 1200, 450, 0.012, ?, ?)",
+        ("cr-99", "Add SSE reconnect jitter", 1765210500, 1765210000),
+    )
+    cconn.execute(
+        "INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)",
+        ("m1", "cr-99", "user", json.dumps([{"type": "text", "data": {"text": "Add jitter to SSE client"}}]), "", 1765210001),
+    )
+    cconn.execute(
+        "INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "m2",
+            "cr-99",
+            "assistant",
+            json.dumps(
+                [
+                    {"type": "reasoning", "data": {"thinking": "Using full jitter"}},
+                    {"type": "text", "data": {"text": "Patched sse.go"}},
+                    {
+                        "type": "tool_call",
+                        "data": {"id": "tc1", "name": "edit", "input": {"file_path": "internal/sse.go"}},
+                    },
+                ]
+            ),
+            "claude-sonnet-4-5",
+            1765210020,
+        ),
+    )
+    cconn.execute(
+        "INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            "m3",
+            "cr-99",
+            "tool",
+            json.dumps([{"type": "tool_result", "data": {"tool_call_id": "tc1", "content": "Applied patch", "is_error": False}}]),
+            "",
+            1765210022,
+        ),
+    )
+    cconn.commit()
+    cconn.close()
+
+    sources = list(discover_sources(agents={"goose", "crush"}, home=tmp_path))
+    assert {s.agent for s in sources} == {"goose", "crush"}
+    parsed = [sess for src in sources for sess in parse_source(src)]
+    by_agent = {s.agent: s for s in parsed}
+
+    g = by_agent["goose"]
+    assert g.id == "goose:g-sess-1"
+    assert g.project == "auth-svc"
+    assert g.title == "Harden JWT audience check"
+    assert g.model == "claude-sonnet-4-5"
+    assert g.files_edited == ["src/jwt.py"]
+    assert g.turns[1].tool_calls[0].output_preview == "Updated src/jwt.py"
+
+    c = by_agent["crush"]
+    assert c.id == "crush:cr-99"
+    assert c.title == "Add SSE reconnect jitter"
+    assert c.model == "claude-sonnet-4-5"
+    assert c.files_edited == ["internal/sse.go"]
+    assert c.usage.input_tokens == 1200
+    assert c.turns[1].tool_calls[0].output_preview == "Applied patch"

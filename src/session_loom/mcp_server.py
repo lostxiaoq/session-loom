@@ -42,7 +42,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_recent_sessions",
-        "description": "List local AI coding sessions across all 14 agents with optional sorting by recent, cost, tokens, or errors, plus pinned/tag filters.",
+        "description": "List local AI coding sessions across all 16 agents with optional sorting by recent, cost, tokens, or errors, plus pinned/tag filters.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -168,7 +168,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_work_digest",
-        "description": "Generate a deterministic daily standup or weekly engineering digest grouped by project across all 14 coding agents.",
+        "description": "Generate a deterministic daily standup or weekly engineering digest grouped by project across all 16 coding agents.",
         "inputSchema": {
             "type": "object",
             "properties": {

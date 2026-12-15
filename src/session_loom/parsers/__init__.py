@@ -1,4 +1,4 @@
-"""Auto-discovery and dispatch across all 14 supported local AI coding agents."""
+"""Auto-discovery and dispatch across all 16 supported local AI coding agents."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .extra import (
     parse_copilot_session,
     parse_cursor_vscdb,
 )
+from .modern import parse_crush_db, parse_goose_source
 from .others import (
     parse_antigravity_session,
     parse_gemini_cli_session,
@@ -38,6 +39,8 @@ SUPPORTED_AGENTS = (
     "kilo",
     "continue",
     "opencode",
+    "goose",
+    "crush",
     "aider",
     "pi",
     "hermes",
@@ -63,6 +66,12 @@ def default_agent_roots(home: Path | None = None) -> dict[str, Path]:
         cursor_root = base / ".config" / "Cursor" / "User"
         vscode_global = base / ".config" / "Code" / "User" / "globalStorage"
 
+    if sys.platform == "win32":
+        appdata_g = Path(os.environ.get("APPDATA", str(base / "AppData" / "Roaming")))
+        goose_root = appdata_g / "Block" / "goose" / "data" / "sessions"
+    else:
+        goose_root = base / ".local" / "share" / "goose" / "sessions"
+
     return {
         "claude": base / ".claude" / "projects",
         "codex": base / ".codex" / "sessions",
@@ -77,6 +86,8 @@ def default_agent_roots(home: Path | None = None) -> dict[str, Path]:
         "pi": base / ".pi",
         "hermes": base / ".hermes" / "state.db",
         "opencode": base / ".local" / "share" / "opencode" / "storage" / "session",
+        "goose": goose_root,
+        "crush": base / ".local" / "share" / "crush" / "crush.db",
         "aider": base / ".aider.chat.history.md",
     }
 
@@ -162,6 +173,39 @@ def discover_sources(
             if p.is_file():
                 yield DiscoveredSource("opencode", p)
 
+    if "goose" in enabled and resolved["goose"].exists():
+        goose_p = resolved["goose"]
+        if goose_p.is_file():
+            yield DiscoveredSource("goose", goose_p)
+        else:
+            db_file = goose_p / "sessions.db"
+            if db_file.is_file():
+                yield DiscoveredSource("goose", db_file)
+            else:
+                # Only fall back to legacy JSONL when SQLite DB is absent (avoids duplicate imports)
+                for p in sorted(goose_p.glob("*.jsonl")):
+                    if p.is_file():
+                        yield DiscoveredSource("goose", p)
+
+    if "crush" in enabled:
+        crush_p = resolved["crush"]
+        seen_crush: set[Path] = set()
+        if crush_p.is_file():
+            seen_crush.add(crush_p.resolve())
+            yield DiscoveredSource("crush", crush_p)
+        elif crush_p.is_dir():
+            for p in sorted(crush_p.rglob("crush.db")):
+                if p.is_file():
+                    rp = p.resolve()
+                    if rp not in seen_crush:
+                        seen_crush.add(rp)
+                        yield DiscoveredSource("crush", p)
+        # Also check workspace-local `.crush/crush.db` under cwd when using default home
+        if not roots and home is None:
+            cwd_crush = Path.cwd() / ".crush" / "crush.db"
+            if cwd_crush.is_file() and cwd_crush.resolve() not in seen_crush:
+                yield DiscoveredSource("crush", cwd_crush)
+
     if "aider" in enabled:
         aider_p = resolved["aider"]
         if aider_p.is_file():
@@ -205,6 +249,10 @@ def parse_source(source: DiscoveredSource) -> list[Session]:
     if source.agent == "opencode":
         s = parse_opencode_session(source.path)
         return [s] if s else []
+    if source.agent == "goose":
+        return parse_goose_source(source.path)
+    if source.agent == "crush":
+        return parse_crush_db(source.path)
     if source.agent == "aider":
         return parse_aider_history(source.path)
     return []

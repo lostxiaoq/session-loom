@@ -475,7 +475,7 @@ def test_doctor_reports_agents_db_vault_and_retention(tmp_path: Path) -> None:
         rep = run_doctor(store, home=fake_home, vault_dir=vault)
         assert rep["version"]
         assert "claude" in rep["detected_agents"]
-        assert len(rep["agents"]) == 14
+        assert len(rep["agents"]) == 16
         rep_mb = {**rep, "db_size_bytes": 195 * 1024 * 1024}
         assert "(195.0 MB)" in format_doctor_text(rep_mb)
         assert rep["db_size_bytes"] > 0
@@ -541,7 +541,7 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/doctor", timeout=5) as r:
                 doc = json.loads(r.read().decode("utf-8"))
-                assert len(doc["agents"]) == 14
+                assert len(doc["agents"]) == 16
                 assert "claude_retention" in doc
 
             with urllib.request.urlopen(

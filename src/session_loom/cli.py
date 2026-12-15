@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     # top (terminal spend, token, cache & friction dashboard)
     sp_top = sub.add_parser(
         "top",
-        help="Terminal spend, token, cache-hit & friction dashboard across all 14 coding agents (supports --watch).",
+        help="Terminal spend, token, cache-hit & friction dashboard across all 16 coding agents (supports --watch).",
     )
     sp_top.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_top.add_argument(
