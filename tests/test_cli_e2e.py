@@ -163,6 +163,21 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert top_js["stats"]["total_sessions"] == 2
     assert "waste" in top_js
 
+    # hook (status / install / uninstall on temp git repo)
+    import subprocess
+
+    git_repo = tmp_path / "hook-repo"
+    git_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=git_repo, check=True)
+    assert main([*base, "hook", "install", "--repo", str(git_repo), "--json"]) == 0
+    hk_in = json.loads(capsys.readouterr().out)
+    assert hk_in["results"][0]["status"] == "installed"
+    assert main([*base, "hook", "status", "--repo", str(git_repo), "--json"]) == 0
+    hk_st = json.loads(capsys.readouterr().out)
+    assert hk_st["hooks"][0]["installed"] is True
+    assert main([*base, "hook", "uninstall", "--repo", str(git_repo), "--json"]) == 0
+    capsys.readouterr()
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
@@ -171,3 +186,4 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
         assert "pr-notes" in comp_out
         assert "pin" in comp_out
         assert "top" in comp_out
+        assert "hook" in comp_out

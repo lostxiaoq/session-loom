@@ -106,6 +106,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom digest
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom pin <session-id> --note "Root cause verified"
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tag <session-id> +incident +redis
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom list --pinned --tag redis
+
+# 18. Install a non-destructive post-commit Git hook to auto-archive sessions in the background
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom hook install
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -192,6 +195,7 @@ Exposed MCP tools (13 total):
 
 | Key | Action |
 | :---: | :--- |
+| `⌘K` / `Ctrl+K` | Open Command Palette (fuzzy search actions, sessions, tags & exports) |
 | `/` | Focus global cross-agent search |
 | `j` / `k` | Navigate sessions |
 | `h` | Open Cross-Agent Handoff modal (Markdown / XML / JSON + token budget slider) |

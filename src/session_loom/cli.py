@@ -20,6 +20,7 @@ from .distill import blame_file, distill_project_memory
 from .doctor import format_doctor_text, run_doctor
 from .exporter import export_json, export_markdown, export_standalone_html
 from .handoff import generate_handoff
+from .hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
 from .mcp_server import McpServer
 from .parsers import SUPPORTED_AGENTS
 from .pr_notes import detect_git_context, generate_pr_notes
@@ -330,6 +331,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp_tag.add_argument("--clear-note", action="store_true", help="Clear any personal note on this session.")
     sp_tag.add_argument("--list", dest="list_all", action="store_true", help="List all tags and session counts.")
     sp_tag.add_argument("--json", action="store_true")
+
+    # hook (git hook automation)
+    sp_hook = sub.add_parser(
+        "hook",
+        help="Install, inspect, or remove non-destructive Git hooks (auto-archive on post-commit).",
+    )
+    sp_hook.add_argument(
+        "hook_action",
+        choices=["install", "status", "uninstall"],
+        help="Action to perform on this Git repository's hooks.",
+    )
+    sp_hook.add_argument("--repo", type=Path, default=None, help="Git repository path (defaults to cwd).")
+    sp_hook.add_argument(
+        "--prepare-commit-msg",
+        action="store_true",
+        help="Also install a non-intrusive commented reminder in prepare-commit-msg.",
+    )
+    sp_hook.add_argument("--dry-run", action="store_true", help="Preview hook changes without writing.")
+    sp_hook.add_argument("--json", action="store_true")
 
     # completion
     sp_comp = sub.add_parser(
@@ -925,6 +945,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(snap, indent=2, ensure_ascii=False))
             else:
                 print(render_top_dashboard(snap, color=use_color, width=cols))
+            return 0
+
+        if args.command == "hook":
+            if args.hook_action == "status":
+                rep = git_hooks_status(args.repo)
+            elif args.hook_action == "install":
+                rep = install_git_hooks(
+                    args.repo,
+                    post_commit=True,
+                    prepare_commit_msg=args.prepare_commit_msg,
+                    dry_run=args.dry_run,
+                )
+            else:
+                rep = uninstall_git_hooks(args.repo)
+            if not rep.get("in_git_repo"):
+                if args.json:
+                    print(json.dumps(rep, indent=2))
+                else:
+                    print("Not inside a Git repository. Pass --repo <path> or cd into a Git repo.", file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(f"Git hooks directory: {rep['hooks_dir']}")
+                rows = rep.get("hooks") if args.hook_action == "status" else rep.get("results")
+                for item in rows or []:
+                    st = (
+                        "installed"
+                        if item.get("installed")
+                        else ("not_installed" if args.hook_action == "status" else item.get("status"))
+                    )
+                    print(f"  - {item['hook']:<20s} {st}  ({item['path']})")
             return 0
 
         if args.command == "completion":

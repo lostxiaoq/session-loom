@@ -443,6 +443,28 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 .modal-controls {{ display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }}
 .modal-body {{ padding: 14px 16px; overflow: auto; flex: 1; }}
 .modal-body pre {{ margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; line-height: 1.55; }}
+.cmd-modal {{ width: min(600px, 100%); max-height: 74vh; }}
+.cmd-input {{
+  width: 100%; border: 0; border-bottom: 1px solid var(--border); background: var(--bg-2);
+  color: var(--text); padding: 13px 16px; font-size: 14px; font-family: var(--sans);
+}}
+.cmd-input:focus {{ outline: none; }}
+.cmd-list {{ overflow-y: auto; max-height: 400px; padding: 6px; }}
+.cmd-row {{
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text);
+}}
+.cmd-row:hover, .cmd-row.active {{ background: var(--accent-soft); color: var(--text); }}
+.cmd-row-left {{ display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }}
+.cmd-cat {{
+  font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .04em;
+  padding: 1px 6px; border-radius: 4px; background: var(--surface-2); color: var(--muted); flex-shrink: 0;
+}}
+.cmd-label {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.cmd-kbd {{
+  font-family: var(--mono); font-size: 11px; color: var(--muted); padding: 1px 6px;
+  border: 1px solid var(--border); border-radius: 4px; flex-shrink: 0;
+}}
 
 .empty {{ text-align: center; padding: 56px 20px; color: var(--muted); }}
 @media (max-width: 860px) {{
@@ -468,7 +490,8 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
-      <button class="btn primary" id="btn-install-local" style="display:none" title="Run session-loom on your own 14 local agents in 1 command">Run Locally</button>
+      <button class="btn primary" id="btn-install-local" style="display:none" title="Run session-loom on your own 16 local agents in 1 command">Run Locally</button>
+      <button class="btn" id="btn-cmd-palette" title="Open Command Palette (Cmd+K / Ctrl+K)">⌘K</button>
       <button class="btn" id="btn-compare" title="Compare two sessions side by side (c)">Compare</button>
       <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill</button>
       <button class="btn" id="btn-stats">Analytics</button>
@@ -617,7 +640,8 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
     <div class="modal-body">
       <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px">
         <tbody>
-          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px;width:90px"><strong>/</strong></td><td style="padding:7px 6px;color:var(--text-2)">Focus global cross-agent search</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px;width:90px"><strong>⌘K / ^K</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Command Palette (actions, sessions, tags)</td></tr>
+          <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>/</strong></td><td style="padding:7px 6px;color:var(--text-2)">Focus global cross-agent search</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>j / k</strong></td><td style="padding:7px 6px;color:var(--text-2)">Next / previous session</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>h</strong></td><td style="padding:7px 6px;color:var(--text-2)">Open Cross-Agent Handoff Brief</td></tr>
           <tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 6px"><strong>p</strong></td><td style="padding:7px 6px;color:var(--text-2)">Generate GitHub PR "Why" Notes</td></tr>
@@ -664,7 +688,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <button class="btn" data-close="install-modal">Close</button>
     </div>
     <div class="modal-body">
-      <p style="margin:0 0 12px;font-size:13px;color:var(--text-2)">Python 3.10+ stdlib + SQLite FTS5 only. Auto-discovers all <strong>14 local AI coding agents</strong> (Claude Code, Codex, Cursor, Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo Code, Continue, OpenCode, Aider, Pi, Hermes).</p>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--text-2)">Python 3.10+ stdlib + SQLite FTS5 only. Auto-discovers all <strong>16 local AI coding agents</strong> (Claude Code, Codex, Cursor, Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo Code, Continue, OpenCode, Goose, Crush, Aider, Pi, Hermes).</p>
       <div class="install-item">
         <div class="install-item-head"><span>1. Launch Local Web UI Instantly (via uvx)</span><button type="button" class="btn copy-cmd-btn" data-cmd="uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui">Copy</button></div>
         <code>uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui</code>
@@ -674,14 +698,26 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
         <code>curl -fsSL https://raw.githubusercontent.com/lostxiaoq/session-loom/main/install.sh | sh</code>
       </div>
       <div class="install-item">
-        <div class="install-item-head"><span>3. Stop Claude Code 30-Day Silent Purge + Snapshot Vault</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom guard --fix &amp;&amp; session-loom archive">Copy</button></div>
-        <code>session-loom guard --fix &amp;&amp; session-loom archive</code>
+        <div class="install-item-head"><span>3. Stop Claude Code 30-Day Silent Purge + Auto-Archive Git Hook</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom guard --fix &amp;&amp; session-loom archive &amp;&amp; session-loom hook install">Copy</button></div>
+        <code>session-loom guard --fix &amp;&amp; session-loom archive &amp;&amp; session-loom hook install</code>
       </div>
       <div class="install-item">
-        <div class="install-item-head"><span>4. Connect All Agents via 12-Tool MCP Server</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom setup-mcp --apply">Copy</button></div>
+        <div class="install-item-head"><span>4. Terminal Spend &amp; Friction Dashboard (All 16 Agents)</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom top --since 7d">Copy</button></div>
+        <code>session-loom top --since 7d</code>
+      </div>
+      <div class="install-item">
+        <div class="install-item-head"><span>5. Connect All Agents via 13-Tool MCP Server</span><button type="button" class="btn copy-cmd-btn" data-cmd="session-loom setup-mcp --apply">Copy</button></div>
         <code>session-loom setup-mcp --apply</code>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- Command Palette (Cmd+K / Ctrl+K) -->
+<div class="modal-backdrop" id="cmd-palette">
+  <div class="modal cmd-modal">
+    <input id="cmd-input" class="cmd-input" type="search" placeholder="Type a command, session title, project, or #tag…" autocomplete="off" />
+    <div id="cmd-list" class="cmd-list"></div>
   </div>
 </div>
 
@@ -1725,6 +1761,20 @@ function downloadMarkdown() {{
   window.location.href = `/api/sessions/${{encodeURIComponent(state.selectedId)}}/export?format=markdown`;
 }}
 
+function downloadJson() {{
+  if (!state.selectedId) return;
+  if (DEMO) {{
+    const payload = {{ schema: 'session-loom/v1', session: state.selectedSession }};
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {{ type: 'application/json' }});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = state.selectedId.replace(/[:/]/g, '_') + '.json';
+    a.click();
+    return;
+  }}
+  window.location.href = `/api/sessions/${{encodeURIComponent(state.selectedId)}}/export?format=json`;
+}}
+
 async function openCompareModal() {{
   if (state.sessions.length < 2) return;
   const opts = state.sessions.slice(0, 60).map(s => `<option value="${{esc(s.id)}}">[${{esc(s.agent)}}] ${{esc(s.title.slice(0, 46))}}</option>`).join('');
@@ -2200,7 +2250,111 @@ document.getElementById('try-handoff').addEventListener('click', async () => {{
   await openHandoffModal();
 }});
 
+// Command Palette (Cmd+K / Ctrl+K)
+let cmdActiveIdx = 0;
+let cmdVisibleItems = [];
+
+function buildCommandItems() {{
+  const actions = [
+    {{ cat: 'Action', label: 'Open Analytics & 30-Day Spend Trend', kbd: '', run: () => renderAnalytics() }},
+    {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
+    {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},
+    {{ cat: 'Action', label: 'Distill Project Memory → AGENTS.md', kbd: 'd', run: () => openDistillModal() }},
+    {{ cat: 'Action', label: 'Compare / Diff Two Sessions', kbd: 'c', run: () => openCompareModal() }},
+    {{ cat: 'Action', label: 'Pin / Unpin Current Session', kbd: 's', run: () => document.getElementById('btn-pin-session')?.click() }},
+    {{ cat: 'Filter', label: 'Toggle ★ Pinned Sessions Only', kbd: 'b', run: () => document.getElementById('btn-pinned-only').click() }},
+    {{ cat: 'Filter', label: 'Toggle Errors-Only Sessions', kbd: 'f', run: () => document.getElementById('btn-errors-only').click() }},
+    {{ cat: 'Export', label: 'Export Standalone Redacted HTML Replay', kbd: 'e', run: () => downloadReplayHtml() }},
+    {{ cat: 'Export', label: 'Export Redacted Markdown (.md)', kbd: '', run: () => downloadMarkdown() }},
+    {{ cat: 'Export', label: 'Export Structured JSON (session-loom/v1 .json)', kbd: '', run: () => downloadJson() }},
+    {{ cat: 'Action', label: 'Copy Native Resume / Teleport Command', kbd: 'r', run: () => copyResumeCommand() }},
+    {{ cat: 'Theme', label: 'Toggle Dark Carbon / Warm Paper Theme', kbd: 't', run: () => document.getElementById('btn-theme').click() }},
+  ];
+  if (DEMO) {{
+    actions.unshift({{ cat: 'Local', label: 'Drop / Open Your Own .jsonl / .json File (100% Local)', kbd: '', run: () => document.getElementById('local-file-input')?.click() }});
+    actions.push({{ cat: 'Install', label: 'Run session-loom Locally (1-Command Sheet)', kbd: '', run: () => document.getElementById('install-modal').classList.add('open') }});
+  }}
+  const allTags = Array.from(new Set(state.sessions.flatMap(s => s.tags || []))).sort();
+  for (const t of allTags) {{
+    actions.push({{ cat: 'Tag', label: `Filter by #${{t}}`, kbd: '', run: () => toggleTagFilter(t) }});
+  }}
+  for (const s of state.sessions.slice(0, 40)) {{
+    actions.push({{
+      cat: s.agent,
+      label: `${{s.pinned ? '★ ' : ''}}${{s.title}} · ${{s.project}}`,
+      kbd: '',
+      run: () => selectSession(s.id),
+    }});
+  }}
+  return actions;
+}}
+
+function renderCommandPalette() {{
+  const q = (document.getElementById('cmd-input').value || '').trim().toLowerCase();
+  const terms = q ? q.split(/\\s+/).filter(Boolean) : [];
+  const all = buildCommandItems();
+  cmdVisibleItems = terms.length
+    ? all.filter(it => {{
+        const hay = `${{it.cat}} ${{it.label}}`.toLowerCase();
+        return terms.every(tm => hay.includes(tm));
+      }})
+    : all.slice(0, 18);
+  cmdActiveIdx = Math.min(cmdActiveIdx, Math.max(0, cmdVisibleItems.length - 1));
+  const box = document.getElementById('cmd-list');
+  if (!cmdVisibleItems.length) {{
+    box.innerHTML = '<div class="empty" style="padding:24px">No matching commands or sessions.</div>';
+    return;
+  }}
+  box.innerHTML = cmdVisibleItems.map((it, i) => `
+    <div class="cmd-row ${{i === cmdActiveIdx ? 'active' : ''}}" data-cmd-idx="${{i}}">
+      <div class="cmd-row-left">
+        <span class="cmd-cat">${{esc(it.cat)}}</span>
+        <span class="cmd-label">${{esc(it.label)}}</span>
+      </div>
+      ${{it.kbd ? `<span class="cmd-kbd">${{esc(it.kbd)}}</span>` : ''}}
+    </div>`).join('');
+  box.querySelectorAll('.cmd-row').forEach(row => row.addEventListener('click', () => {{
+    const item = cmdVisibleItems[Number(row.dataset.cmdIdx)];
+    document.getElementById('cmd-palette').classList.remove('open');
+    if (item) item.run();
+  }}));
+}}
+
+function openCommandPalette() {{
+  const bd = document.getElementById('cmd-palette');
+  bd.classList.add('open');
+  const inp = document.getElementById('cmd-input');
+  inp.value = '';
+  cmdActiveIdx = 0;
+  renderCommandPalette();
+  setTimeout(() => inp.focus(), 10);
+}}
+
+document.getElementById('btn-cmd-palette').addEventListener('click', openCommandPalette);
+document.getElementById('cmd-input').addEventListener('input', () => {{ cmdActiveIdx = 0; renderCommandPalette(); }});
+document.getElementById('cmd-input').addEventListener('keydown', e => {{
+  if (e.key === 'ArrowDown') {{
+    e.preventDefault();
+    if (cmdVisibleItems.length) {{ cmdActiveIdx = (cmdActiveIdx + 1) % cmdVisibleItems.length; renderCommandPalette(); }}
+  }} else if (e.key === 'ArrowUp') {{
+    e.preventDefault();
+    if (cmdVisibleItems.length) {{ cmdActiveIdx = (cmdActiveIdx - 1 + cmdVisibleItems.length) % cmdVisibleItems.length; renderCommandPalette(); }}
+  }} else if (e.key === 'Enter') {{
+    e.preventDefault();
+    const item = cmdVisibleItems[cmdActiveIdx];
+    document.getElementById('cmd-palette').classList.remove('open');
+    if (item) item.run();
+  }}
+}});
+
 document.addEventListener('keydown', e => {{
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {{
+    e.preventDefault();
+    const bd = document.getElementById('cmd-palette');
+    if (bd.classList.contains('open')) bd.classList.remove('open');
+    else openCommandPalette();
+    return;
+  }}
   const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if (e.key === '/' && !inInput) {{
     e.preventDefault();

@@ -615,6 +615,8 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "turn-find-input" in html
                 assert "btn-pinned-only" in html
                 assert "btn-tag-filter" in html
+                assert "btn-cmd-palette" in html
+                assert "cmd-palette" in html
                 assert "btn-pin-session" in html
                 assert "tag-add-input" in html
                 assert "session-note-input" in html
@@ -697,3 +699,48 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
         finally:
             server.shutdown()
             server.server_close()
+
+
+def test_git_hooks_install_preserves_existing_and_uninstalls_cleanly(tmp_path: Path) -> None:
+    import subprocess
+
+    from session_loom.hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
+
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    hooks_dir = repo / ".git" / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    pc_hook = hooks_dir / "post-commit"
+    pc_hook.write_text("#!/bin/sh\necho custom-hook\n", encoding="utf-8")
+
+    # Dry-run leaves file untouched
+    dry = install_git_hooks(repo, post_commit=True, prepare_commit_msg=True, dry_run=True)
+    assert dry["in_git_repo"] is True
+    assert dry["results"][0]["status"] == "would_installed"
+    assert "session-loom" not in pc_hook.read_text(encoding="utf-8")
+
+    # Apply preserves custom hook & creates backup
+    res = install_git_hooks(repo, post_commit=True, prepare_commit_msg=True, dry_run=False)
+    assert [r["status"] for r in res["results"]] == ["installed", "installed"]
+    pc_txt = pc_hook.read_text(encoding="utf-8")
+    assert "echo custom-hook" in pc_txt
+    assert "session-loom archive" in pc_txt
+    assert (hooks_dir / "post-commit.session-loom.bak").exists()
+    assert (hooks_dir / "prepare-commit-msg").exists()
+
+    # Idempotent re-install
+    again = install_git_hooks(repo, post_commit=True, prepare_commit_msg=True)
+    assert [r["status"] for r in again["results"]] == ["already_installed", "already_installed"]
+
+    st = git_hooks_status(repo)
+    assert all(h["installed"] for h in st["hooks"])
+
+    # Uninstall removes only our block from post-commit (keeps custom hook) and deletes prepare-commit-msg
+    un = uninstall_git_hooks(repo)
+    by_name = {r["hook"]: r["status"] for r in un["results"]}
+    assert by_name["post-commit"] == "removed_block"
+    assert by_name["prepare-commit-msg"] == "removed_file"
+    assert "echo custom-hook" in pc_hook.read_text(encoding="utf-8")
+    assert "session-loom" not in pc_hook.read_text(encoding="utf-8")
+    assert not (hooks_dir / "prepare-commit-msg").exists()
