@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import threading
 import urllib.request
@@ -313,7 +314,7 @@ def test_work_digest_markdown_and_slack(tmp_path: Path) -> None:
             store.upsert_session(s)
         store._conn.commit()
 
-        dig = build_digest(store, days=7)
+        dig = build_digest(store, days=7, today=dt.date(2026, 12, 9))
         assert dig["total_sessions"] == 6
         assert any(p["project"] == "payment-api" for p in dig["projects"])
 
@@ -504,7 +505,10 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert len(doc["agents"]) == 14
                 assert "claude_retention" in doc
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/digest?days=7&format=markdown", timeout=5) as r:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/digest?days=7&today=2026-12-09&format=markdown",
+                timeout=5,
+            ) as r:
                 dig = json.loads(r.read().decode("utf-8"))
                 assert dig["total_sessions"] == 6
                 assert "payment-api" in dig["formatted"]
@@ -563,6 +567,8 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "wf-bar" in html
                 assert "data-copy-turn" in html
                 assert "data-an-since" in html
+                assert "btn-open-local" in html
+                assert "renderDailyTrend" in html
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/stats?since=2026-12-09T00:00:00Z",

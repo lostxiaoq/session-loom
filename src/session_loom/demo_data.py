@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 from typing import Any
 
@@ -362,7 +363,7 @@ def generate_demo_html(output_path: Path) -> Path:
         blames = {f: blame_file(store, f) for f in all_files}
         card_dark = generate_card_svg(store, theme="dark")
         card_light = generate_card_svg(store, theme="light")
-        dig_7 = build_digest(store, days=7)
+        dig_7 = build_digest(store, days=7, today=dt.date(2026, 12, 9))
         digest_bundle = {
             "markdown": format_digest(dig_7, fmt="markdown"),
             "slack": format_digest(dig_7, fmt="slack"),

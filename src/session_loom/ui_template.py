@@ -154,6 +154,24 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
   cursor: pointer; white-space: nowrap;
 }}
 .try-pill:hover {{ border-color: var(--accent); color: var(--accent); }}
+.try-pill.local-pill {{
+  border-color: rgba(16,185,129,0.55); color: var(--ok); background: var(--ok-soft); font-weight: 650;
+}}
+.try-pill.local-pill:hover {{ background: rgba(16,185,129,0.22); color: var(--ok); }}
+.drop-overlay {{
+  display: none; position: fixed; inset: 0; z-index: 90;
+  background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(4px);
+  align-items: center; justify-content: center; padding: 24px;
+}}
+.drop-overlay.visible {{ display: flex; }}
+.drop-box {{
+  border: 2px dashed var(--ok); border-radius: 16px; padding: 36px 42px;
+  background: var(--surface); text-align: center; max-width: 520px;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+}}
+.drop-box h2 {{ margin: 0 0 8px; font-size: 19px; color: var(--text); }}
+.drop-box p {{ margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }}
+.trend-svg {{ width: 100%; height: 112px; display: block; }}
 .gh-link {{
   margin-left: auto; font-weight: 650; color: var(--accent); text-decoration: none; white-space: nowrap;
 }}
@@ -388,11 +406,20 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 
   <div class="demo-strip" id="demo-strip">
     <strong>Try in 1 click:</strong>
+    <button class="try-pill local-pill" id="btn-open-local" title="Parse your own Claude Code / Codex / Gemini / Antigravity / Cline / Continue .jsonl or .json in this browser — 0 bytes uploaded">Drop / Open Your Own .jsonl (100% Local)</button>
+    <input type="file" id="local-file-input" accept=".jsonl,.json,.txt" multiple hidden />
+    <span id="local-status" style="display:none;font-size:11.5px;color:var(--ok);font-weight:600"></span>
     <button class="try-pill" id="try-blame">Why did redis_lock.py change?</button>
     <button class="try-pill" id="try-distill">Distill payment-api → AGENTS.md</button>
     <button class="try-pill" id="try-cjk">Search CJK "两阶段"</button>
     <button class="try-pill" id="try-handoff">Preview Auto-Redacted Handoff</button>
     <a class="gh-link" href="https://github.com/lostxiaoq/session-loom" target="_blank" rel="noopener">★ Star on GitHub →</a>
+  </div>
+  <div class="drop-overlay" id="drop-overlay">
+    <div class="drop-box">
+      <h2>Drop Your Own AI Session File</h2>
+      <p>Supports Claude Code, Codex CLI, Antigravity, Gemini CLI, Cline/Roo/Kilo, Continue.dev &amp; Copilot (<code>.jsonl</code> / <code>.json</code>).<br/><strong>100% client-side in your browser — 0 bytes uploaded, secrets auto-redacted.</strong></p>
+    </div>
   </div>
 
   <div class="workspace">
@@ -593,10 +620,10 @@ function demoApi(path) {{
   const u = new URL(path, 'http://local');
   if (u.pathname === '/api/stats') {{
     const since = u.searchParams.get('since') || '';
-    if (!since) return DEMO.stats;
+    if (!since && !DEMO._dirty) return DEMO.stats;
     const cutoff = demoSinceCutoff(since);
     const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
-    const byAg = {{}}, byPr = {{}}, files = {{}};
+    const byAg = {{}}, byPr = {{}}, byDay = {{}}, files = {{}};
     let turns = 0, tools = 0, cost = 0, inT = 0, outT = 0, crT = 0, cwT = 0, rT = 0;
     for (const s of rows) {{
       const us = s.usage || {{}};
@@ -612,6 +639,11 @@ function demoApi(path) {{
       ag.sessions += 1; ag.total_tokens += us.total_tokens || 0; ag.estimated_cost_usd += s.estimated_cost_usd || 0;
       const pr = byPr[s.project] || (byPr[s.project] = {{ project: s.project, sessions: 0, agents: [], total_tokens: 0, estimated_cost_usd: 0 }});
       pr.sessions += 1; if (!pr.agents.includes(s.agent)) pr.agents.push(s.agent); pr.total_tokens += us.total_tokens || 0; pr.estimated_cost_usd += s.estimated_cost_usd || 0;
+      const day = String(s.updated_at || '').slice(0, 10);
+      if (day.length === 10 && day[4] === '-') {{
+        const ds = byDay[day] || (byDay[day] = {{ day, sessions: 0, total_tokens: 0, estimated_cost_usd: 0 }});
+        ds.sessions += 1; ds.total_tokens += us.total_tokens || 0; ds.estimated_cost_usd += s.estimated_cost_usd || 0;
+      }}
       for (const f of (s.files_edited || [])) files[f] = (files[f] || 0) + 1;
     }}
     const tot = inT + outT + crT + cwT + rT;
@@ -624,6 +656,7 @@ function demoApi(path) {{
       estimated_cost_usd: cost,
       by_agent: Object.values(byAg).sort((a, b) => b.sessions - a.sessions),
       by_project: Object.values(byPr).sort((a, b) => b.sessions - a.sessions),
+      by_day: Object.values(byDay).sort((a, b) => a.day.localeCompare(b.day)).slice(-30),
       top_edited_files: Object.entries(files).map(([file, sessions]) => ({{ file, sessions }})).sort((a, b) => b.sessions - a.sessions),
     }};
   }}
@@ -972,6 +1005,53 @@ function renderSessionDetail() {{
   }}
 }}
 
+function renderDailyTrend(days) {{
+  if (!days || !days.length) return '';
+  const maxCost = Math.max(0.001, ...days.map(d => d.estimated_cost_usd || 0));
+  const maxTok = Math.max(1, ...days.map(d => d.total_tokens || 0));
+  const w = 640, h = 92, padL = 8, padR = 8, padT = 10, padB = 18;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const step = plotW / Math.max(1, days.length);
+  const bw = Math.max(6, Math.min(34, step * 0.62));
+  const bars = days.map((d, i) => {{
+    const cx = padL + i * step + step / 2;
+    const bh = Math.max(3, ((d.total_tokens || 0) / maxTok) * plotH);
+    const bx = cx - bw / 2;
+    const by = padT + plotH - bh;
+    return `<g><title>${{esc(d.day)}}: ${{d.sessions}} session(s) · ${{fmtTok(d.total_tokens || 0)}} tok · $${{(d.estimated_cost_usd || 0).toFixed(2)}}</title><rect x="${{bx.toFixed(1)}}" y="${{by.toFixed(1)}}" width="${{bw.toFixed(1)}}" height="${{bh.toFixed(1)}}" rx="3" fill="var(--accent)" opacity="0.72" /></g>`;
+  }}).join('');
+  const pts = days.map((d, i) => {{
+    const cx = padL + i * step + step / 2;
+    const cy = padT + plotH - Math.max(2, ((d.estimated_cost_usd || 0) / maxCost) * (plotH - 4));
+    return `${{cx.toFixed(1)}},${{cy.toFixed(1)}}`;
+  }}).join(' ');
+  const dots = days.map((d, i) => {{
+    const cx = padL + i * step + step / 2;
+    const cy = padT + plotH - Math.max(2, ((d.estimated_cost_usd || 0) / maxCost) * (plotH - 4));
+    return `<circle cx="${{cx.toFixed(1)}}" cy="${{cy.toFixed(1)}}" r="3" fill="var(--ok)"><title>${{esc(d.day)}}: $${{(d.estimated_cost_usd || 0).toFixed(2)}}</title></circle>`;
+  }}).join('');
+  const firstLbl = days[0].day.slice(5);
+  const midLbl = days.length > 2 ? days[Math.floor(days.length / 2)].day.slice(5) : '';
+  const lastLbl = days.length > 1 ? days[days.length - 1].day.slice(5) : '';
+  const totalDayCost = days.reduce((acc, d) => acc + (d.estimated_cost_usd || 0), 0);
+  return `
+    <div class="card" style="margin-bottom:14px">
+      <div class="chart-head" style="margin-bottom:8px">
+        <span style="font-weight:700;color:var(--text)">Daily Token &amp; Spend Trend (${{days.length}} active day${{days.length > 1 ? 's' : ''}} · $${{totalDayCost.toFixed(2)}})</span>
+        <span><span style="color:var(--accent)">■</span> Tokens &nbsp;<span style="color:var(--ok)">●</span> Est. Spend (USD)</span>
+      </div>
+      <svg class="trend-svg" viewBox="0 0 ${{w}} ${{h}}" preserveAspectRatio="none">
+        <line x1="${{padL}}" y1="${{padT + plotH}}" x2="${{w - padR}}" y2="${{padT + plotH}}" stroke="var(--border)" stroke-width="1" />
+        ${{bars}}
+        ${{days.length > 1 ? `<polyline fill="none" stroke="var(--ok)" stroke-width="2" points="${{pts}}" />` : ''}}
+        ${{dots}}
+        <text x="${{padL}}" y="${{h - 3}}" fill="var(--muted)" font-size="10" font-family="var(--mono)">${{esc(firstLbl)}}</text>
+        ${{midLbl ? `<text x="${{(w / 2).toFixed(0)}}" y="${{h - 3}}" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="var(--mono)">${{esc(midLbl)}}</text>` : ''}}
+        ${{lastLbl ? `<text x="${{w - padR}}" y="${{h - 3}}" text-anchor="end" fill="var(--muted)" font-size="10" font-family="var(--mono)">${{esc(lastLbl)}}</text>` : ''}}
+      </svg>
+    </div>`;
+}}
+
 async function renderAnalytics() {{
   state.view = 'analytics';
   document.getElementById('btn-stats').classList.add('active');
@@ -1021,6 +1101,7 @@ async function renderAnalytics() {{
       </div>
       ${{shieldHtml}}
     </div>
+    ${{renderDailyTrend(data.by_day || [])}}
     <div class="analytics-grid">
       <div class="card">
         <h3>By Agent</h3>
@@ -1436,6 +1517,239 @@ document.getElementById('btn-copy-distill').addEventListener('click', async e =>
   e.target.textContent = 'Copied ✓';
   setTimeout(() => e.target.textContent = 'Copy AGENTS.md', 1600);
 }});
+
+// Client-side local session parser (100% in-browser, 0 bytes uploaded)
+function redactClient(text) {{
+  if (!text) return '';
+  return String(text)
+    .replace(/sk-ant-[A-Za-z0-9_-]{{16,}}/g, '[REDACTED:ANTHROPIC_KEY]')
+    .replace(/sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{{20,}}/g, '[REDACTED:OPENAI_KEY]')
+    .replace(/(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{{20,}}|github_pat_[A-Za-z0-9_]{{20,}}/g, '[REDACTED:GITHUB_TOKEN]')
+    .replace(/AKIA[0-9A-Z]{{16}}/g, '[REDACTED:AWS_ACCESS_KEY]')
+    .replace(/xox[baprs]-[A-Za-z0-9-]{{10,}}/g, '[REDACTED:SLACK_TOKEN]')
+    .replace(/Bearer\\s+[A-Za-z0-9._-]{{20,}}/gi, 'Bearer [REDACTED:BEARER_TOKEN]');
+}}
+
+function parseLocalSessionFile(filename, rawText) {{
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return null;
+  let agent = 'claude', model = '', project = 'local-file', cwd = '', branch = '';
+  const turns = [];
+  const filesEdited = new Set(), filesRead = new Set();
+  const totalUsage = {{ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0 }};
+
+  const pushTurn = (role, text, ts, tcs, usage, thinking, mdl) => {{
+    const cleanText = redactClient(text || '').trim();
+    const cleanThink = redactClient(thinking || '').trim();
+    const cleanTcs = (tcs || []).map(tc => ({{
+      name: String(tc.name || 'tool'),
+      kind: String(tc.kind || 'other'),
+      arguments_preview: redactClient(String(tc.arguments_preview || '')).slice(0, 240),
+      output_preview: redactClient(String(tc.output_preview || '')).slice(0, 320),
+      is_error: Boolean(tc.is_error),
+    }}));
+    if (!cleanText && !cleanTcs.length && !cleanThink) return;
+    const u = usage || {{}};
+    const tu = {{
+      input_tokens: Number(u.input_tokens || 0),
+      output_tokens: Number(u.output_tokens || 0),
+      cache_read_tokens: Number(u.cache_read_tokens || 0),
+      cache_write_tokens: Number(u.cache_write_tokens || 0),
+      reasoning_tokens: Number(u.reasoning_tokens || 0),
+    }};
+    tu.total_tokens = tu.input_tokens + tu.output_tokens + tu.cache_read_tokens + tu.cache_write_tokens + tu.reasoning_tokens;
+    for (const k of ['input_tokens','output_tokens','cache_read_tokens','cache_write_tokens','reasoning_tokens']) totalUsage[k] += tu[k];
+    if (mdl && !model) model = mdl;
+    turns.push({{ index: turns.length, role: role === 'user' ? 'user' : 'assistant', timestamp: ts || new Date().toISOString(), text: cleanText, thinking: cleanThink, model: mdl || model, usage: tu, tool_calls: cleanTcs }});
+  }};
+
+  const classifyTool = (name, inp) => {{
+    const low = String(name || '').toLowerCase();
+    const fp = inp && (inp.file_path || inp.filePath || inp.path || inp.target_file || inp.target_path || '');
+    if (/(write|edit|patch|replace)/.test(low)) {{ if (fp) filesEdited.add(String(fp)); return 'write'; }}
+    if (/(read|view|cat|open|get_file)/.test(low)) {{ if (fp) filesRead.add(String(fp)); return 'read'; }}
+    if (/(bash|shell|exec|command|terminal)/.test(low)) return 'shell';
+    return 'other';
+  }};
+
+  let parsedSingle = null;
+  if (trimmed.startsWith('{{') || trimmed.startsWith('[')) {{
+    try {{ parsedSingle = JSON.parse(trimmed); }} catch (_) {{ parsedSingle = null; }}
+  }}
+
+  if (Array.isArray(parsedSingle)) {{
+    agent = 'cline';
+    for (const m of parsedSingle) {{
+      if (!m || typeof m !== 'object') continue;
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      const txt = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter(c => c.type === 'text').map(c => c.text).join('\\n') : '';
+      pushTurn(role, txt, m.ts || m.timestamp, [], null, '', '');
+    }}
+  }} else if (parsedSingle && typeof parsedSingle === 'object' && (Array.isArray(parsedSingle.messages) || Array.isArray(parsedSingle.history) || Array.isArray(parsedSingle.requests))) {{
+    if (Array.isArray(parsedSingle.history)) {{
+      agent = 'continue';
+      project = String(parsedSingle.workspaceDirectory || '').split('/').filter(Boolean).pop() || project;
+      for (const h of parsedSingle.history) {{
+        const msg = h?.message || h;
+        if (msg?.role) pushTurn(msg.role, typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content || ''), msg.timestamp, [], null, '', msg.model);
+      }}
+    }} else if (Array.isArray(parsedSingle.requests)) {{
+      agent = 'copilot';
+      for (const r of parsedSingle.requests) {{
+        if (r?.message?.text) pushTurn('user', r.message.text, r.timestamp ? new Date(r.timestamp).toISOString() : '', [], null, '', r.modelId);
+        const respTxt = (r?.response || []).map(x => x?.value || '').filter(Boolean).join('\\n');
+        if (respTxt) pushTurn('assistant', respTxt, r.timestamp ? new Date(r.timestamp).toISOString() : '', [], null, '', r.modelId);
+      }}
+    }} else {{
+      agent = 'gemini';
+      for (const m of parsedSingle.messages) {{
+        const role = m.type === 'user' || m.role === 'user' ? 'user' : 'assistant';
+        const txt = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+        const u = m.tokens ? {{ input_tokens: m.tokens.input || 0, output_tokens: m.tokens.output || 0, cache_read_tokens: m.tokens.cached || 0 }} : null;
+        pushTurn(role, txt, m.timestamp, [], u, '', m.model);
+      }}
+    }}
+  }} else {{
+    const lines = trimmed.split(/\\r?\\n/).filter(Boolean);
+    const tcById = {{}};
+    for (const ln of lines) {{
+      let obj;
+      try {{ obj = JSON.parse(ln); }} catch (_) {{ continue; }}
+      if (!obj || typeof obj !== 'object') continue;
+      if (obj.cwd && !cwd) {{ cwd = String(obj.cwd); project = cwd.split('/').filter(Boolean).pop() || project; }}
+      if (obj.gitBranch && !branch) branch = String(obj.gitBranch);
+      if (obj.type === 'session_meta' && obj.payload) {{
+        agent = 'codex';
+        if (obj.payload.cwd) {{ cwd = String(obj.payload.cwd); project = cwd.split('/').filter(Boolean).pop() || project; }}
+        continue;
+      }}
+      if (obj.type === 'response_item' && obj.payload) {{
+        agent = 'codex';
+        const p = obj.payload;
+        if (p.type === 'message') {{
+          const txt = (p.content || []).map(c => c.text || c.input_text || c.output_text || '').filter(Boolean).join('\\n');
+          pushTurn(p.role || 'assistant', txt, obj.timestamp, [], null, '', p.model);
+        }} else if (p.type === 'function_call') {{
+          let args = {{}};
+          try {{ args = JSON.parse(p.arguments || '{{}}'); }} catch (_) {{}}
+          const tc = {{ name: p.name || 'tool', kind: classifyTool(p.name, args), arguments_preview: String(p.arguments || '').slice(0, 220), output_preview: '', is_error: false }};
+          if (p.call_id) tcById[p.call_id] = tc;
+          pushTurn('assistant', '', obj.timestamp, [tc], null, '', '');
+        }} else if (p.type === 'function_call_output' && p.call_id && tcById[p.call_id]) {{
+          const out = String(p.output || '');
+          tcById[p.call_id].output_preview = redactClient(out).slice(0, 320);
+          if (/exit code [1-9]|traceback|error:|failed/i.test(out)) tcById[p.call_id].is_error = true;
+        }}
+        continue;
+      }}
+      if (obj.type === 'user.message' || obj.type === 'assistant.message') {{
+        agent = 'copilot';
+        pushTurn(obj.type.startsWith('user') ? 'user' : 'assistant', obj.data?.content || '', obj.timestamp, [], null, '', obj.data?.model);
+        continue;
+      }}
+      const msg = obj.message || obj;
+      const role = msg.role || (obj.type === 'user' || obj.type === 'assistant' ? obj.type : '');
+      if (role !== 'user' && role !== 'assistant') continue;
+      if (obj.agent) agent = String(obj.agent);
+      const content = msg.content ?? obj.text ?? '';
+      let texts = [], think = '', tcs = [];
+      if (typeof content === 'string') {{
+        texts.push(content);
+      }} else if (Array.isArray(content)) {{
+        for (const blk of content) {{
+          if (!blk || typeof blk !== 'object') continue;
+          if (blk.type === 'text' && blk.text) texts.push(blk.text);
+          else if (blk.type === 'thinking' && blk.thinking) think += blk.thinking + '\\n';
+          else if (blk.type === 'tool_use') {{
+            const tc = {{ name: blk.name || 'tool', kind: classifyTool(blk.name, blk.input), arguments_preview: JSON.stringify(blk.input || {{}}).slice(0, 220), output_preview: '', is_error: false }};
+            if (blk.id) tcById[blk.id] = tc;
+            tcs.push(tc);
+          }} else if (blk.type === 'tool_result' && blk.tool_use_id && tcById[blk.tool_use_id]) {{
+            const out = typeof blk.content === 'string' ? blk.content : JSON.stringify(blk.content || '');
+            tcById[blk.tool_use_id].output_preview = redactClient(out).slice(0, 320);
+            if (blk.is_error || /traceback|error:|failed/i.test(out)) tcById[blk.tool_use_id].is_error = true;
+          }}
+        }}
+      }}
+      const u = msg.usage ? {{
+        input_tokens: msg.usage.input_tokens || 0,
+        output_tokens: msg.usage.output_tokens || 0,
+        cache_read_tokens: msg.usage.cache_read_input_tokens || msg.usage.cache_read_tokens || 0,
+        cache_write_tokens: msg.usage.cache_creation_input_tokens || msg.usage.cache_write_tokens || 0,
+      }} : null;
+      pushTurn(role, texts.join('\\n'), obj.timestamp, tcs, u, think, msg.model);
+    }}
+  }}
+
+  if (!turns.length) return null;
+  totalUsage.total_tokens = totalUsage.input_tokens + totalUsage.output_tokens + totalUsage.cache_read_tokens + totalUsage.cache_write_tokens + totalUsage.reasoning_tokens;
+  const denom = totalUsage.input_tokens + totalUsage.cache_read_tokens + totalUsage.cache_write_tokens;
+  totalUsage.cache_hit_ratio = denom ? totalUsage.cache_read_tokens / denom : 0;
+  const cost = (totalUsage.input_tokens * 3 + totalUsage.output_tokens * 15 + totalUsage.cache_read_tokens * 0.3 + totalUsage.cache_write_tokens * 3.75) / 1e6;
+  const toolCalls = turns.reduce((a, t) => a + (t.tool_calls || []).length, 0);
+  const errCount = turns.reduce((a, t) => a + (t.tool_calls || []).filter(c => c.is_error).length, 0);
+  const firstUser = turns.find(t => t.role === 'user' && t.text);
+  const title = (firstUser ? firstUser.text.split(/\\r?\\n/).find(l => l.trim().length > 2) : filename) || filename;
+  const cleanId = `${{agent}}:local-${{filename.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)}}-${{Math.random().toString(36).slice(2, 6)}}`;
+  const score = Math.max(25, 100 - errCount * 8 - (totalUsage.total_tokens > 500000 && totalUsage.cache_hit_ratio < 0.3 ? 15 : 0));
+  const grade = score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'D';
+  const findings = [];
+  if (errCount > 0) findings.push({{ severity: errCount >= 3 ? 'high' : 'medium', title: `${{errCount}} tool error(s) detected`, detail: 'Filter turns by "Errors" below to inspect failing commands.' }});
+  const updatedAt = turns[turns.length - 1].timestamp || new Date().toISOString();
+  const sessionObj = {{
+    id: cleanId, agent, title: title.trim().slice(0, 96), project, cwd: cwd ? '~/…/' + project : '', git_branch: branch,
+    model: model || 'local-import', started_at: turns[0].timestamp || updatedAt, updated_at: updatedAt,
+    turn_count: turns.length, tool_call_count: toolCalls, error_count: errCount,
+    usage: totalUsage, estimated_cost_usd: Number(cost.toFixed(4)),
+    files_edited: [...filesEdited].slice(0, 20), files_read: [...filesRead].slice(0, 20),
+    diagnostics: {{ grade, score, findings }}, turns,
+  }};
+  const hoMd = `# Cross-Agent Handoff Brief (100% Local In-Browser)\\n\\n- **Source**: ${{agent}} (\\`${{filename}}\\`)\\n- **Project**: ${{project}}\\n- **Turns**: ${{turns.length}} | **Tool Calls**: ${{toolCalls}} | **Errors**: ${{errCount}}\\n- **Edited Files**: ${{sessionObj.files_edited.join(', ') || 'None detected'}}\\n\\n## Original Goal\\n${{(firstUser?.text || title).slice(0, 600)}}\\n\\n## Latest Context\\n${{(turns[turns.length - 1]?.text || '').slice(0, 800)}}`;
+  return {{ session: sessionObj, handoff: hoMd }};
+}}
+
+async function handleLocalFiles(fileList) {{
+  if (!DEMO || !fileList || !fileList.length) return;
+  let loaded = 0, lastId = null;
+  for (const f of Array.from(fileList)) {{
+    const txt = await f.text();
+    const res = parseLocalSessionFile(f.name, txt);
+    if (!res) continue;
+    DEMO.sessions.unshift(res.session);
+    DEMO.handoffs = DEMO.handoffs || {{}};
+    DEMO.handoffs[res.session.id] = {{ markdown: res.handoff, xml: `<handoff>\\n${{res.handoff}}\\n</handoff>`, json: JSON.stringify(res.session, null, 2) }};
+    DEMO._dirty = true;
+    lastId = res.session.id;
+    loaded += 1;
+  }}
+  const st = document.getElementById('local-status');
+  if (loaded > 0 && lastId) {{
+    st.textContent = `✓ Loaded ${{loaded}} local session(s) in-browser (0 bytes uploaded)`;
+    st.style.display = 'inline';
+    await fetchSessions();
+    await refreshList();
+    await selectSession(lastId);
+  }} else {{
+    st.textContent = 'Could not parse session turns from that file (try a Claude/Codex/Gemini/Continue .jsonl or .json)';
+    st.style.color = 'var(--warn)';
+    st.style.display = 'inline';
+  }}
+}}
+
+if (DEMO) {{
+  const fileInp = document.getElementById('local-file-input');
+  document.getElementById('btn-open-local').addEventListener('click', () => fileInp.click());
+  fileInp.addEventListener('change', e => {{ handleLocalFiles(e.target.files); fileInp.value = ''; }});
+  const overlay = document.getElementById('drop-overlay');
+  let dragDepth = 0;
+  window.addEventListener('dragenter', e => {{ e.preventDefault(); dragDepth += 1; overlay.classList.add('visible'); }});
+  window.addEventListener('dragover', e => {{ e.preventDefault(); }});
+  window.addEventListener('dragleave', () => {{ dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) overlay.classList.remove('visible'); }});
+  window.addEventListener('drop', e => {{
+    e.preventDefault(); dragDepth = 0; overlay.classList.remove('visible');
+    handleLocalFiles(e.dataTransfer?.files);
+  }});
+}}
 
 // Demo quick-try buttons
 document.getElementById('try-blame').addEventListener('click', () => openBlameModal('src/locks/redis_lock.py'));

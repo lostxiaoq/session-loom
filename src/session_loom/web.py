@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import urllib.parse
 import webbrowser
@@ -86,7 +87,14 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 days = int(days_raw) if days_raw.isdigit() else 7
                 proj = (qs.get("project") or [None])[0]
                 fmt = (qs.get("format") or ["markdown"])[0]
-                dig = build_digest(store, days=days, project=proj)
+                today_raw = (qs.get("today") or [None])[0]
+                today_val = None
+                if today_raw:
+                    try:
+                        today_val = dt.date.fromisoformat(today_raw[:10])
+                    except ValueError:
+                        today_val = None
+                dig = build_digest(store, days=days, project=proj, today=today_val)
                 self._send_json({**dig, "formatted": format_digest(dig, fmt=fmt)})
                 return
 

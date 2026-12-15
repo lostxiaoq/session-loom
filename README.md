@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0_stdlib_only-6366f1.svg)](#architecture)
 
-> **[Try the Interactive Live Demo in Your Browser →](https://lostxiaoq.github.io/session-loom/)** *(zero installation — try Cross-Agent File Blame, `AGENTS.md` Distiller, CJK search, and Auto-Redacted Handoffs in 1 click)*
+> **[Try the Interactive Live Demo in Your Browser →](https://lostxiaoq.github.io/session-loom/)** *(zero install — try 1-click File Blame, `AGENTS.md` Distiller, CJK search, or **drop your own Claude/Codex/Gemini `.jsonl` directly into the browser — 100% client-side, 0 bytes uploaded**)*
 
 ![session-loom interactive workbench](docs/screenshot-workbench.png)
 
@@ -17,7 +17,7 @@
 
 1. **Claude Code silently deletes local transcripts after 30 days** (`cleanupPeriodDays` defaults to `30`). Git preserves your diffs, *not* the reasoning, rejected approaches, or debugging traces behind them.
    - `session-loom guard` audits your retention risk and `--fix` safely raises `cleanupPeriodDays` without touching other settings.
-   - `session-loom archive` snapshots every session across all 10 agents into a permanent, deduplicated local vault (`~/.local/share/session-loom/vault/`).
+   - `session-loom archive` snapshots every session across all 14 agents into a permanent, deduplicated local vault (`~/.local/share/session-loom/vault/`).
 2. **The Multi-Agent Context-Switch Tax**: Hit a rate limit in Claude Code and switch to Codex or Cursor?
    - `session-loom handoff --latest` deterministically extracts goal, modified files, commands, failed outputs, and latest state into an auto-redacted brief (Markdown / XML / JSON) — **zero LLM API calls**.
 3. **"Why did this file change?" across every agent**:
@@ -55,7 +55,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom archiv
 # 2. Launch the local interactive Web UI (http://127.0.0.1:4318)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom ui
 
-# 3. Ask "Why did this file change?" across all 10 coding agents
+# 3. Ask "Why did this file change?" across all 14 coding agents
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom blame redis_lock.py
 
 # 4. Distill a project's multi-agent history into AGENTS.md (zero LLM API cost)
