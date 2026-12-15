@@ -614,6 +614,7 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "project-select" in html
                 assert "turn-find-input" in html
                 assert "btn-pinned-only" in html
+                assert "btn-tag-filter" in html
                 assert "btn-pin-session" in html
                 assert "tag-add-input" in html
                 assert "session-note-input" in html

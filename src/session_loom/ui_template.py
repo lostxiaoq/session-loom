@@ -216,6 +216,11 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 .s-tag-chip {{
   font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(99,102,241,0.28);
+  cursor: pointer;
+}}
+.s-tag-chip:hover, .s-tag-chip.active {{ border-color: var(--accent); background: rgba(99,102,241,0.26); }}
+.filter-ctrl.tag-active {{
+  border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700;
 }}
 .btn.pinned-btn {{
   border-color: rgba(245,158,11,0.7); color: var(--warn); background: rgba(245,158,11,0.14); font-weight: 700;
@@ -498,6 +503,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
         <span id="list-count">Loading…</span>
         <div class="filter-controls">
           <button type="button" id="btn-pinned-only" class="filter-ctrl" title="Show only pinned/bookmarked sessions (b)">★ Pinned</button>
+          <button type="button" id="btn-tag-filter" class="filter-ctrl tag-active" style="display:none" title="Click to clear active tag filter"></button>
           <button type="button" id="btn-errors-only" class="filter-ctrl" title="Show only sessions with tool errors (f)">Errors</button>
           <select id="project-select" class="filter-ctrl" title="Filter by project" style="max-width:118px">
             <option value="">All projects</option>
@@ -719,6 +725,7 @@ const state = {{
   analyticsSince: '',
   errorsOnly: false,
   pinnedOnly: false,
+  tagFilter: '',
   sortBy: 'recent',
   query: '',
   turnQuery: '',
@@ -905,9 +912,10 @@ function demoApi(path) {{
     const since = u.searchParams.get('since') || '';
     const hasErr = ['1', 'true', 'yes'].includes(u.searchParams.get('has_errors') || '');
     const pinnedOnly = ['1', 'true', 'yes'].includes(u.searchParams.get('pinned') || '');
+    const tagQ = normalizeClientTag(u.searchParams.get('tag') || '');
     const cutoff = demoSinceCutoff(since);
     return DEMO.sessions
-      .filter(s => (!ag || s.agent === ag) && (!hasErr || (s.error_count || 0) > 0) && (!pinnedOnly || Boolean(s.pinned)) && (!cutoff || String(s.updated_at || '') >= cutoff))
+      .filter(s => (!ag || s.agent === ag) && (!hasErr || (s.error_count || 0) > 0) && (!pinnedOnly || Boolean(s.pinned)) && (!tagQ || (s.tags || []).includes(tagQ)) && (!cutoff || String(s.updated_at || '') >= cutoff))
       .slice()
       .sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
       .map(({{turns, commands_run, ...summary}}) => summary);
@@ -1027,7 +1035,7 @@ function renderList() {{
       </div>`).join('');
   }} else {{
     const visible = state.sessions
-      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.projectFilter || (s.project || '(unknown)') === state.projectFilter) && (!state.errorsOnly || (s.error_count || 0) > 0) && (!state.pinnedOnly || Boolean(s.pinned)))
+      .filter(s => (!state.agentFilter || s.agent === state.agentFilter) && (!state.projectFilter || (s.project || '(unknown)') === state.projectFilter) && (!state.errorsOnly || (s.error_count || 0) > 0) && (!state.pinnedOnly || Boolean(s.pinned)) && (!state.tagFilter || (s.tags || []).includes(state.tagFilter)))
       .slice()
       .sort((a, b) => {{
         if (state.sortBy === 'cost') return (b.estimated_cost_usd || 0) - (a.estimated_cost_usd || 0);
@@ -1056,9 +1064,13 @@ function renderList() {{
           <span>$${{(s.estimated_cost_usd||0).toFixed(2)}}</span>
           ${{s.error_count ? `<span class="s-err">${{s.error_count}} err</span>` : ''}}
         </div>
-        ${{(s.tags && s.tags.length) ? `<div class="s-tags">${{s.tags.slice(0, 4).map(t => `<span class="s-tag-chip">#${{esc(t)}}</span>`).join('')}}</div>` : ''}}
+        ${{(s.tags && s.tags.length) ? `<div class="s-tags">${{s.tags.slice(0, 4).map(t => `<span class="s-tag-chip ${{state.tagFilter === t ? 'active' : ''}}" data-filter-tag="${{esc(t)}}" title="Filter sessions by #${{esc(t)}}">#${{esc(t)}}</span>`).join('')}}</div>` : ''}}
       </div>`).join('');
   }}
+  listEl.querySelectorAll('[data-filter-tag]').forEach(chip => chip.addEventListener('click', async e => {{
+    e.stopPropagation();
+    await toggleTagFilter(chip.dataset.filterTag);
+  }}));
   listEl.querySelectorAll('.s-item').forEach(node => node.addEventListener('click', () => {{
     const turnIdx = node.dataset.turn !== undefined ? Number(node.dataset.turn) : null;
     selectSession(node.dataset.id, turnIdx);
@@ -1260,7 +1272,7 @@ function renderSessionDetail() {{
       ${{filesHtml ? `<div class="files-strip"><span class="files-label">Files (click for cross-agent blame):</span>${{filesHtml}}</div>` : ''}}
       <div class="annot-bar">
         <span class="files-label">Tags:</span>
-        ${{(s.tags || []).map(t => `<span class="annot-tag">#${{esc(t)}}<button type="button" data-rm-tag="${{esc(t)}}" title="Remove tag">×</button></span>`).join('')}}
+        ${{(s.tags || []).map(t => `<span class="annot-tag"><span data-filter-tag="${{esc(t)}}" style="cursor:pointer" title="Filter sidebar by #${{esc(t)}}">#${{esc(t)}}</span><button type="button" data-rm-tag="${{esc(t)}}" title="Remove tag">×</button></span>`).join('')}}
         <input id="tag-add-input" class="annot-input" type="text" placeholder="+ add tag" title="Type a tag and press Enter" />
         <input id="session-note-input" class="note-input" type="text" placeholder="Personal note (survives re-sync)…" value="${{esc(s.note || '')}}" />
         <span id="annot-saved-msg" style="font-size:11px;color:var(--ok);font-family:var(--mono);display:none">Saved ✓</span>
@@ -1308,6 +1320,9 @@ function renderSessionDetail() {{
     renderList();
     renderSessionDetail();
   }});
+  pane.querySelectorAll('[data-filter-tag]').forEach(el => el.addEventListener('click', async () => {{
+    await toggleTagFilter(el.dataset.filterTag);
+  }}));
   pane.querySelectorAll('[data-rm-tag]').forEach(btn => btn.addEventListener('click', async () => {{
     const updated = await saveSessionAnnotation(s.id, {{ remove_tags: [btn.dataset.rmTag] }});
     if (!updated) return;
@@ -1755,11 +1770,28 @@ async function refreshCompare() {{
     </div>`;
 }}
 
+async function toggleTagFilter(tag) {{
+  state.tagFilter = state.tagFilter === tag ? '' : (tag || '');
+  const btn = document.getElementById('btn-tag-filter');
+  if (btn) {{
+    if (state.tagFilter) {{
+      btn.textContent = `#${{state.tagFilter}} ×`;
+      btn.style.display = 'inline-block';
+    }} else {{
+      btn.textContent = '';
+      btn.style.display = 'none';
+    }}
+  }}
+  await fetchSessions();
+  await refreshList();
+}}
+
 async function fetchSessions() {{
   const params = new URLSearchParams({{ limit: '200', sort: state.sortBy }});
   if (state.sinceFilter) params.set('since', state.sinceFilter);
   if (state.errorsOnly) params.set('has_errors', '1');
   if (state.pinnedOnly) params.set('pinned', '1');
+  if (state.tagFilter) params.set('tag', state.tagFilter);
   state.sessions = await apiGet('/api/sessions?' + params.toString());
 }}
 
@@ -1802,6 +1834,9 @@ document.getElementById('btn-pinned-only').addEventListener('click', async e => 
   e.target.classList.toggle('pin-active', state.pinnedOnly);
   await fetchSessions();
   await refreshList();
+}});
+document.getElementById('btn-tag-filter').addEventListener('click', async () => {{
+  await toggleTagFilter('');
 }});
 document.getElementById('btn-errors-only').addEventListener('click', async e => {{
   state.errorsOnly = !state.errorsOnly;

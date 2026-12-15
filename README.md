@@ -67,7 +67,8 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search
 # 6. Generate a redacted, token-budgeted cross-agent handoff brief
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
 
-# 7. Diagnose retry loops, file thrashing & cache waste (Grade A-D) or inspect workspace cost hotspots
+# 7. Terminal spend, token, cache-hit & friction dashboard across all 14 agents (supports --watch)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --since 7d
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
 

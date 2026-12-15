@@ -27,6 +27,7 @@ from .redactor import redact_str
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
 from .teleport import build_resume_plan, copy_to_clipboard
+from .top import build_top_snapshot, render_top_dashboard, should_use_color
 from .web import serve_ui
 
 
@@ -155,6 +156,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show top friction & token-burn sessions ranked by Friction Radar score and cost.",
     )
     sp_stats.add_argument("--json", action="store_true")
+
+    # top (terminal spend, token, cache & friction dashboard)
+    sp_top = sub.add_parser(
+        "top",
+        help="Terminal spend, token, cache-hit & friction dashboard across all 14 coding agents (supports --watch).",
+    )
+    sp_top.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_top.add_argument(
+        "--since",
+        default=None,
+        help="Only include sessions updated within window (e.g. 24h, 7d, 30d, or 2026-12-01).",
+    )
+    sp_top.add_argument("--limit", type=int, default=5, help="Rows to show in watchlist (default: 5).")
+    sp_top.add_argument("--watch", action="store_true", help="Continuously refresh dashboard in place.")
+    sp_top.add_argument("--interval", type=float, default=5.0, help="Refresh interval in seconds for --watch.")
+    sp_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
+    sp_top.add_argument("--json", action="store_true", help="Output structured JSON snapshot.")
 
     # diagnose
     sp_diag = sub.add_parser(
@@ -879,6 +897,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 tags_disp = " ".join(f"#{t}" for t in res["tags"]) or "(none)"
                 print(f"{res['session_id']}  tags: {tags_disp}" + (f"  note: {res['note']}" if res["note"] else ""))
+            return 0
+
+        if args.command == "top":
+            import shutil
+            import time
+
+            use_color = should_use_color(no_color=args.no_color)
+            cols = shutil.get_terminal_size(fallback=(96, 30)).columns
+            if args.watch and not args.json:
+                try:
+                    while True:
+                        _ensure_indexed(store, no_sync=args.no_sync)
+                        snap = build_top_snapshot(
+                            store, agent=args.agent, since=args.since, limit=args.limit
+                        )
+                        sys.stdout.write("\033[2J\033[H")
+                        print(render_top_dashboard(snap, color=use_color, width=cols))
+                        print(f"  Refreshing every {args.interval:g}s — press Ctrl+C to exit.")
+                        sys.stdout.flush()
+                        time.sleep(max(0.5, args.interval))
+                except KeyboardInterrupt:
+                    return 0
+            _ensure_indexed(store, no_sync=args.no_sync)
+            snap = build_top_snapshot(store, agent=args.agent, since=args.since, limit=args.limit)
+            if args.json:
+                print(json.dumps(snap, indent=2, ensure_ascii=False))
+            else:
+                print(render_top_dashboard(snap, color=use_color, width=cols))
             return 0
 
         if args.command == "completion":
