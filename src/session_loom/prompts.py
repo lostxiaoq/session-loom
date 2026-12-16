@@ -31,6 +31,18 @@ _BOILERPLATE_PREFIXES = (
     "files mentioned by the user:",
 )
 
+_HARNESS_GENERATED_PREFIXES = (
+    "this session is being continued from a previous conversation",
+    "the following is a summary of the conversation history",
+    "the following is a <system_message>",
+    "<context_summary>",
+    "<system_message>",
+    "if this event is something the user would act on now",
+    "you are resuming a previous conversation",
+)
+
+_BARE_PATH_RE = re.compile(r"^(?:~|/|https?://)[^\n]{5,}$")
+
 _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "security",
@@ -139,6 +151,11 @@ def extract_prompts(
     for r in rows:
         cleaned = _clean_prompt_text(str(r["text"] or ""))
         if len(cleaned) < min_chars or _TRIVIAL_RE.match(cleaned):
+            continue
+        low_clean = cleaned.lower()
+        if any(low_clean.startswith(pref) for pref in _HARNESS_GENERATED_PREFIXES):
+            continue
+        if "\n" not in cleaned and _BARE_PATH_RE.fullmatch(cleaned):
             continue
         cat = classify_prompt(cleaned)
         if category and cat != category.lower():

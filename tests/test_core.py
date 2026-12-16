@@ -787,3 +787,72 @@ def test_git_hooks_install_preserves_existing_and_uninstalls_cleanly(tmp_path: P
     assert "echo custom-hook" in pc_hook.read_text(encoding="utf-8")
     assert "session-loom" not in pc_hook.read_text(encoding="utf-8")
     assert not (hooks_dir / "prepare-commit-msg").exists()
+
+
+def test_secret_audit_filters_code_expressions_and_prompts_skips_compaction_summaries(
+    tmp_path: Path,
+) -> None:
+    from session_loom.models import Session, Turn
+    from session_loom.parsers.common import finalize_session
+    from session_loom.prompts import extract_prompts
+    from session_loom.redactor import scan_secrets
+
+    # Code assignments & placeholders must NOT trigger false-positive ENV_SECRET findings
+    noisy_code = "\n".join(
+        [
+            "API_KEY = self.client_token",
+            "AUTH_TOKEN = reply.access_token",
+            "SECRET_PATTERN = re.compile(r'foo')",
+            "DB_PASSWORD = secrets.token_hex(24)",
+            "API_TOKEN = ${MY_API_TOKEN}",
+            "API_SECRET = your_example_secret_here",
+            "URL = https://user:password@example.com/db",
+        ]
+    )
+    assert scan_secrets(noisy_code) == []
+
+    # Real keys and real Bearer tokens MUST still be caught and masked
+    real_blob = (
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.realTokenValue123456\n"
+        "OPENAI_KEY=sk-proj-RealKeyValue1234567890abcdef\n"
+    )
+    hits = scan_secrets(real_blob)
+    assert {h["kind"] for h in hits} >= {"BEARER_TOKEN", "OPENAI_KEY"}
+    assert all("RealKeyValue1234567890abcdef" not in h["masked"] for h in hits)
+
+    # Prompt extractor must skip Claude Code auto-compaction summaries & bare file paths
+    with SessionStore(tmp_path / "pr_clean.db") as store:
+        s = finalize_session(
+            Session(
+                id="claude:compaction-test",
+                agent="claude",
+                source_path="/tmp/c.jsonl",
+                project="app",
+                updated_at="2026-12-16T12:00:00Z",
+                turns=[
+                    Turn(
+                        index=0,
+                        role="user",
+                        timestamp="2026-12-16T12:00:00Z",
+                        text="This session is being continued from a previous conversation that ran out of context. Summary follows...",
+                    ),
+                    Turn(
+                        index=1,
+                        role="user",
+                        timestamp="2026-12-16T12:01:00Z",
+                        text="~/Documents/Obsidian/Prompts/my-very-long-note-file-path.md",
+                    ),
+                    Turn(
+                        index=2,
+                        role="user",
+                        timestamp="2026-12-16T12:02:00Z",
+                        text="Refactor the SQLite FTS5 query builder to support CJK substring fallback without breaking pagination.",
+                    ),
+                ],
+            )
+        )
+        store.upsert_session(s)
+        store._conn.commit()
+        prompts = extract_prompts(store, limit=10)
+        assert len(prompts) == 1
+        assert "SQLite FTS5" in prompts[0]["prompt"]
