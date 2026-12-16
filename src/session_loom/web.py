@@ -21,6 +21,7 @@ from .doctor import run_doctor
 from .exporter import export_json, export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
+from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
 from .ui_template import render_app_html
@@ -140,6 +141,24 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/tags":
                 self._send_json(store.list_tags())
+                return
+
+            if path == "/api/prompts":
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                category = (qs.get("category") or [None])[0]
+                limit = int((qs.get("limit") or ["40"])[0])
+                self._send_json(
+                    extract_prompts(
+                        store,
+                        agent=agent,
+                        project=project,
+                        since=since,
+                        category=category,
+                        limit=min(limit, 100),
+                    )
+                )
                 return
 
             if path == "/api/sessions":

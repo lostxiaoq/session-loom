@@ -141,6 +141,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "get_work_digest",
             "get_waste_leaderboard",
             "annotate_session",
+            "extract_top_prompts",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -241,6 +242,19 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         pinned_items = json.loads(pinned_res["result"]["content"][0]["text"])["sessions"]
         assert len(pinned_items) == 1
         assert pinned_items[0]["id"].startswith("claude:a91f4c20")
+
+        prompts_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {"name": "extract_top_prompts", "arguments": {"limit": 10}},
+            }
+        )
+        assert prompts_res is not None and not prompts_res["result"]["isError"]
+        prompts_list = json.loads(prompts_res["result"]["content"][0]["text"])["prompts"]
+        assert len(prompts_list) >= 4
+        assert all("sk-ant-api03-DemoSecretKey" not in p["prompt"] for p in prompts_list)
 
 
 def test_archive_vault_and_claude_retention_guard(tmp_path: Path) -> None:
@@ -617,6 +631,8 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "btn-tag-filter" in html
                 assert "btn-cmd-palette" in html
                 assert "cmd-palette" in html
+                assert "btn-prompts" in html
+                assert "prompts-modal" in html
                 assert "btn-pin-session" in html
                 assert "tag-add-input" in html
                 assert "session-note-input" in html
@@ -657,6 +673,11 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/tags", timeout=5) as r:
                 tags_resp = json.loads(r.read().decode("utf-8"))
                 assert any(t["tag"] == "redis-lock" and t["count"] == 1 for t in tags_resp)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/prompts?limit=10", timeout=5) as r:
+                prompts_resp = json.loads(r.read().decode("utf-8"))
+                assert len(prompts_resp) >= 4
+                assert all("category" in p and "prompt" in p for p in prompts_resp)
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2",

@@ -109,6 +109,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom list -
 
 # 18. Install a non-destructive post-commit Git hook to auto-archive sessions in the background
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom hook install
+
+# 19. Extract & export your best reusable prompts across all 16 agents (auto-redacted, zero LLM cost)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom prompts -o prompts.md
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -167,10 +170,11 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (13 total):
+Exposed MCP tools (14 total):
 - `search_sessions(query, agent?, project?, since?, limit?)` — FTS5 + CJK full-text search across all indexed agents
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)` — sessions sorted by recency, cost, tokens, or errors, with pinned & tag filters
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)` — pin/bookmark sessions, add/remove tags, and attach persistent personal notes
+- `extract_top_prompts(agent?, project?, since?, category?, limit?)` — mine & rank high-signal reusable prompts across all 16 agents
 - `get_waste_leaderboard(agent?, since?, limit?)` — top friction & token-burn hotspots across all agents
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block

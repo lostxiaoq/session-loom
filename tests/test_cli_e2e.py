@@ -178,6 +178,15 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "hook", "uninstall", "--repo", str(git_repo), "--json"]) == 0
     capsys.readouterr()
 
+    # prompts (cross-agent prompt library)
+    assert main([*base, "prompts", "--json"]) == 0
+    pr_items = json.loads(capsys.readouterr().out)
+    assert len(pr_items) >= 4
+    pr_md_path = tmp_path / "prompts.md"
+    assert main([*base, "prompts", "-o", str(pr_md_path)]) == 0
+    capsys.readouterr()
+    assert "# Cross-Agent Prompt Library" in pr_md_path.read_text(encoding="utf-8")
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
@@ -187,3 +196,4 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
         assert "pin" in comp_out
         assert "top" in comp_out
         assert "hook" in comp_out
+        assert "prompts" in comp_out

@@ -14,6 +14,7 @@ from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
+from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
 
@@ -214,6 +215,23 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "note": {"type": "string", "description": "Optional personal summary note (empty string clears)."},
             },
             "required": ["session_id"],
+        },
+    },
+    {
+        "name": "extract_top_prompts",
+        "description": "Mine and rank high-signal, auto-redacted user prompts across all 16 coding agents (categorized into bugfix, testing, performance, architecture, security, general).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "category": {
+                    "type": "string",
+                    "enum": ["bugfix", "testing", "performance", "architecture", "security", "general"],
+                },
+                "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 50},
+            },
         },
     },
 ]
@@ -475,6 +493,17 @@ class McpServer:
                 note=args.get("note"),
             )
             return json.dumps(updated, indent=2, ensure_ascii=False)
+
+        if name == "extract_top_prompts":
+            items = extract_prompts(
+                self.store,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+                category=args.get("category") or None,
+                limit=int(args.get("limit") or 15),
+            )
+            return json.dumps({"prompts": items}, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 

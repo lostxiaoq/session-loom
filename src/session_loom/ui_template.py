@@ -492,6 +492,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
     <div class="top-actions">
       <button class="btn primary" id="btn-install-local" style="display:none" title="Run session-loom on your own 16 local agents in 1 command">Run Locally</button>
       <button class="btn" id="btn-cmd-palette" title="Open Command Palette (Cmd+K / Ctrl+K)">⌘K</button>
+      <button class="btn" id="btn-prompts" title="Browse & copy your best reusable prompts across all 16 agents">Prompts</button>
       <button class="btn" id="btn-compare" title="Compare two sessions side by side (c)">Compare</button>
       <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill</button>
       <button class="btn" id="btn-stats">Analytics</button>
@@ -721,6 +722,28 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   </div>
 </div>
 
+<!-- Cross-Agent Prompt Library Modal -->
+<div class="modal-backdrop" id="prompts-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>Cross-Agent Prompt Library (Auto-Redacted)</strong>
+      <button class="btn" data-close="prompts-modal">Close</button>
+    </div>
+    <div class="modal-controls">
+      <div id="prompts-cats" style="display:flex;gap:5px;flex-wrap:wrap">
+        <button type="button" class="chip active" data-pcat="">All</button>
+        <button type="button" class="chip" data-pcat="bugfix">bugfix</button>
+        <button type="button" class="chip" data-pcat="testing">testing</button>
+        <button type="button" class="chip" data-pcat="performance">performance</button>
+        <button type="button" class="chip" data-pcat="architecture">architecture</button>
+        <button type="button" class="chip" data-pcat="security">security</button>
+      </div>
+      <input id="prompts-search" class="filter-ctrl" type="search" placeholder="Filter prompts…" style="margin-left:auto;min-width:170px;padding:4px 8px;font-size:12px" />
+    </div>
+    <div class="modal-body" id="prompts-body"></div>
+  </div>
+</div>
+
 {embedded}
 <script>
 const AGENT_COLORS = {{
@@ -906,6 +929,17 @@ function demoApi(path) {{
     return items.filter(w => allowed.has(w.id));
   }}
   if (u.pathname === '/api/guard') return DEMO.guard;
+  if (u.pathname === '/api/prompts') {{
+    const cat = (u.searchParams.get('category') || '').toLowerCase();
+    let list = DEMO.prompts || [];
+    if (DEMO._dirty) {{
+      list = DEMO.sessions.flatMap(s => (s.turns || []).filter(t => t.role === 'user' && (t.text || '').trim().length >= 28).map(t => ({{
+        session_id: s.id, agent: s.agent, project: s.project, title: s.title, turn_index: t.index,
+        updated_at: s.updated_at, category: 'general', pinned: Boolean(s.pinned), uses: 1, score: s.pinned ? 85 : 70, prompt: t.text,
+      }})));
+    }}
+    return cat ? list.filter(p => p.category === cat) : list;
+  }}
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
     return {{ formatted: (DEMO.digest && DEMO.digest[fmt]) || '' }};
@@ -2257,6 +2291,7 @@ let cmdVisibleItems = [];
 function buildCommandItems() {{
   const actions = [
     {{ cat: 'Action', label: 'Open Analytics & 30-Day Spend Trend', kbd: '', run: () => renderAnalytics() }},
+    {{ cat: 'Action', label: 'Open Cross-Agent Prompt Library', kbd: '', run: () => openPromptsModal() }},
     {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
     {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},
     {{ cat: 'Action', label: 'Distill Project Memory → AGENTS.md', kbd: 'd', run: () => openDistillModal() }},
@@ -2331,6 +2366,58 @@ function openCommandPalette() {{
 }}
 
 document.getElementById('btn-cmd-palette').addEventListener('click', openCommandPalette);
+
+let promptsCache = [];
+let promptsCat = '';
+
+async function openPromptsModal() {{
+  document.getElementById('prompts-modal').classList.add('open');
+  promptsCat = '';
+  document.querySelectorAll('#prompts-cats .chip').forEach(c => c.classList.toggle('active', c.dataset.pcat === ''));
+  document.getElementById('prompts-search').value = '';
+  promptsCache = await apiGet('/api/prompts?limit=60');
+  renderPromptsList();
+}}
+
+function renderPromptsList() {{
+  const box = document.getElementById('prompts-body');
+  const q = (document.getElementById('prompts-search').value || '').trim().toLowerCase();
+  const filtered = (promptsCache || []).filter(p => (!promptsCat || p.category === promptsCat) && (!q || `${{p.prompt}} ${{p.project}} ${{p.agent}} ${{p.category}}`.toLowerCase().includes(q)));
+  if (!filtered.length) {{
+    box.innerHTML = '<div class="empty" style="padding:28px">No matching prompts found.</div>';
+    return;
+  }}
+  box.innerHTML = filtered.map((p, idx) => `
+    <div class="blame-card" style="margin-bottom:10px">
+      <div class="blame-card-head">
+        <span class="agent-tag" style="background:${{agentColor(p.agent)}}">${{esc(p.agent)}}</span>
+        <span class="tc-kind">${{esc(p.category)}}</span>
+        <span class="s-proj" style="flex:1">${{esc(p.project)}} · score ${{p.score}}</span>
+        <button type="button" class="btn primary" data-copy-prompt="${{idx}}">Copy Prompt</button>
+        <button type="button" class="btn" data-open-prompt-sess="${{esc(p.session_id)}}" data-open-prompt-turn="${{p.turn_index}}">Open Session</button>
+      </div>
+      <pre style="margin:8px 0 0;padding:10px;border-radius:7px;background:var(--bg);border:1px solid var(--border);font-size:12px;max-height:180px;overflow:auto">${{esc(p.prompt)}}</pre>
+    </div>`).join('');
+  box.querySelectorAll('[data-copy-prompt]').forEach(btn => btn.addEventListener('click', async () => {{
+    const item = filtered[Number(btn.dataset.copyPrompt)];
+    if (!item) return;
+    await navigator.clipboard.writeText(item.prompt);
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy Prompt', 1400);
+  }}));
+  box.querySelectorAll('[data-open-prompt-sess]').forEach(btn => btn.addEventListener('click', () => {{
+    document.getElementById('prompts-modal').classList.remove('open');
+    selectSession(btn.dataset.openPromptSess, Number(btn.dataset.openPromptTurn));
+  }}));
+}}
+
+document.getElementById('btn-prompts').addEventListener('click', openPromptsModal);
+document.getElementById('prompts-search').addEventListener('input', renderPromptsList);
+document.querySelectorAll('#prompts-cats .chip').forEach(btn => btn.addEventListener('click', () => {{
+  promptsCat = btn.dataset.pcat;
+  document.querySelectorAll('#prompts-cats .chip').forEach(c => c.classList.toggle('active', c === btn));
+  renderPromptsList();
+}}));
 document.getElementById('cmd-input').addEventListener('input', () => {{ cmdActiveIdx = 0; renderCommandPalette(); }});
 document.getElementById('cmd-input').addEventListener('keydown', e => {{
   if (e.key === 'ArrowDown') {{

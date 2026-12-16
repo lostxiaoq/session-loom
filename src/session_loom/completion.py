@@ -18,6 +18,7 @@ SUBCOMMANDS: tuple[str, ...] = (
     "diagnose",
     "blame",
     "distill",
+    "prompts",
     "pr-notes",
     "why",
     "digest",

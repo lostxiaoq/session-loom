@@ -24,6 +24,7 @@ from .hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
 from .mcp_server import McpServer
 from .parsers import SUPPORTED_AGENTS
 from .pr_notes import detect_git_context, generate_pr_notes
+from .prompts import extract_prompts, format_prompts_markdown
 from .redactor import redact_str
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
@@ -350,6 +351,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp_hook.add_argument("--dry-run", action="store_true", help="Preview hook changes without writing.")
     sp_hook.add_argument("--json", action="store_true")
+
+    # prompts (cross-agent prompt library)
+    sp_pr = sub.add_parser(
+        "prompts",
+        help="Extract and rank your best reusable, auto-redacted prompts across all 16 coding agents.",
+    )
+    sp_pr.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_pr.add_argument("--project", default=None)
+    sp_pr.add_argument("--since", default=None, help="Filter prompts since date (YYYY-MM-DD) or window (e.g. 30d).")
+    sp_pr.add_argument(
+        "--category",
+        choices=["bugfix", "testing", "performance", "architecture", "security", "general"],
+        default=None,
+    )
+    sp_pr.add_argument("--limit", type=int, default=20)
+    sp_pr.add_argument("-o", "--output", type=Path, default=None, help="Write Markdown prompt library to a file.")
+    sp_pr.add_argument("--json", action="store_true")
 
     # completion
     sp_comp = sub.add_parser(
@@ -977,6 +995,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                         else ("not_installed" if args.hook_action == "status" else item.get("status"))
                     )
                     print(f"  - {item['hook']:<20s} {st}  ({item['path']})")
+            return 0
+
+        if args.command == "prompts":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            items = extract_prompts(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                category=args.category,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+                return 0
+            md = format_prompts_markdown(items)
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(md, encoding="utf-8")
+                print(f"Wrote {len(items)} prompt(s) to {args.output}")
+            else:
+                print(md)
             return 0
 
         if args.command == "completion":

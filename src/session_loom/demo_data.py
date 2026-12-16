@@ -15,6 +15,7 @@ from .exporter import redact_session_payload
 from .handoff import generate_handoff
 from .models import Session, TokenUsage, ToolCall, Turn
 from .parsers.common import finalize_session
+from .prompts import extract_prompts
 from .store import SessionStore
 from .ui_template import render_app_html
 
@@ -368,6 +369,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "markdown": format_digest(dig_7, fmt="markdown"),
             "slack": format_digest(dig_7, fmt="slack"),
         }
+        prompts_bundle = extract_prompts(store, limit=30)
 
     demo_annotations: dict[str, dict[str, Any]] = {
         "claude:a91f4c20-8e31-41b2": {
@@ -408,6 +410,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "blames": blames,
             "card_svg": {"dark": card_dark, "light": card_light},
             "digest": digest_bundle,
+            "prompts": prompts_bundle,
             "guard": {
                 "at_risk_default_30d": True,
                 "effective_days": 30,

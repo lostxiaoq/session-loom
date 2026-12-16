@@ -1,6 +1,6 @@
 # session-loom
 
-> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, cross-agent file blame, git-native PR Why notes, AGENTS.md distiller, daily standup digest, terminal `top` spend dashboard, persistent pinning/tags/notes, shareable SVG card & 13-tool stdio MCP server across 16 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
+> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, cross-agent file blame, git-native PR Why notes, AGENTS.md distiller, cross-agent prompt library, daily standup digest, terminal `top` spend dashboard, persistent pinning/tags/notes, shareable SVG card & 14-tool stdio MCP server across 16 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
 
 - Repository: https://github.com/lostxiaoq/session-loom
 - Interactive Browser Demo (zero install + 100% client-side local `.jsonl`/`.json` drag-and-drop): https://lostxiaoq.github.io/session-loom/
@@ -38,13 +38,15 @@
 - `session-loom resume <id> --into codex --copy` (alias `teleport`): Native resume or cross-agent teleportation.
 - `session-loom diff <left> <right>` & `session-loom diagnose <id>`: Side-by-side comparison & Friction Radar (Grade A–D).
 - `session-loom card -o ai-coding-card.svg`: Shareable 1200x630 dark/light "AI Coding Footprint" SVG developer stats card.
-- `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 13-tool stdio MCP server.
+- `session-loom prompts [-o prompts.md]`: Extract & categorize your highest-signal reusable prompts across all 16 agents (auto-redacted, zero LLM cost).
+- `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 14-tool stdio MCP server.
 - `session-loom doctor`: Environment self-diagnostics across all 16 agent paths, index DB, vault & retention shield.
 
-## MCP Server Tools (13)
+## MCP Server Tools (14)
 - `search_sessions(query, agent?, project?, since?, limit?)`
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)`
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)`
+- `extract_top_prompts(agent?, project?, since?, category?, limit?)`
 - `get_waste_leaderboard(agent?, since?, limit?)`
 - `blame_file(file, limit?)`
 - `generate_pr_notes(files?, branch?, project?, collapsible?)`
