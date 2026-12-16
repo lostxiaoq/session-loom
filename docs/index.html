@@ -1476,6 +1476,7 @@ function renderDailyTrend(days) {
 
 async function renderAnalytics() {
   state.view = 'analytics';
+  setUrlHash('#analytics');
   document.getElementById('btn-stats').classList.add('active');
   const sinceQ = state.analyticsSince ? `?since=${encodeURIComponent(state.analyticsSince)}` : '';
   const wasteQ = state.analyticsSince ? `?limit=6&since=${encodeURIComponent(state.analyticsSince)}` : '?limit=6';
@@ -1722,6 +1723,37 @@ async function renderAnalytics() {
   }
 }
 
+function setUrlHash(nextHash) {
+  try {
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, '', nextHash);
+    }
+  } catch (_) {}
+}
+
+async function applyHashRoute() {
+  const raw = (window.location.hash || '').replace(/^#/, '');
+  if (!raw) return false;
+  if (raw === 'analytics') {
+    await renderAnalytics();
+    return true;
+  }
+  if (raw === 'prompts') {
+    if (state.sessions.length && !state.selectedId) await selectSession(state.sessions[0].id);
+    await openPromptsModal();
+    return true;
+  }
+  const params = new URLSearchParams(raw);
+  const sid = params.get('session');
+  if (sid && state.sessions.some(s => s.id === sid)) {
+    const tRaw = params.get('turn');
+    const tIdx = tRaw !== null && /^\d+$/.test(tRaw) ? Number(tRaw) : null;
+    await selectSession(sid, tIdx);
+    return true;
+  }
+  return false;
+}
+
 async function selectSession(id, highlightTurn = null) {
   state.view = 'session';
   document.getElementById('btn-stats').classList.remove('active');
@@ -1729,6 +1761,9 @@ async function selectSession(id, highlightTurn = null) {
   state.highlightTurn = highlightTurn;
   state.turnFilter = 'all';
   state.turnQuery = '';
+  const hParams = new URLSearchParams({ session: id });
+  if (highlightTurn !== null && Number.isFinite(highlightTurn)) hParams.set('turn', String(highlightTurn));
+  setUrlHash('#' + hParams.toString());
   renderList();
   state.selectedSession = await apiGet('/api/sessions/' + encodeURIComponent(id));
   renderSessionDetail();
@@ -1946,10 +1981,12 @@ async function boot() {
   renderProjectOptions();
   renderChips();
   renderList();
-  if (state.sessions.length) {
+  const routed = await applyHashRoute();
+  if (!routed && state.sessions.length) {
     await selectSession(state.sessions[0].id);
   }
 }
+window.addEventListener('hashchange', () => { applyHashRoute(); });
 
 let searchTimer = null;
 document.getElementById('global-search').addEventListener('input', e => {
@@ -2345,6 +2382,7 @@ function buildCommandItems() {
     { cat: 'Export', label: 'Export Standalone Redacted HTML Replay', kbd: 'e', run: () => downloadReplayHtml() },
     { cat: 'Export', label: 'Export Redacted Markdown (.md)', kbd: '', run: () => downloadMarkdown() },
     { cat: 'Export', label: 'Export Structured JSON (session-loom/v1 .json)', kbd: '', run: () => downloadJson() },
+    { cat: 'Action', label: 'Copy Deep Link to Current View / Session', kbd: '', run: () => navigator.clipboard?.writeText(window.location.href) },
     { cat: 'Action', label: 'Copy Native Resume / Teleport Command', kbd: 'r', run: () => copyResumeCommand() },
     { cat: 'Theme', label: 'Toggle Dark Carbon / Warm Paper Theme', kbd: 't', run: () => document.getElementById('btn-theme').click() },
   ];

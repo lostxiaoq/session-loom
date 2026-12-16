@@ -19,7 +19,12 @@ from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .doctor import format_doctor_text, run_doctor
-from .exporter import export_json, export_markdown, export_standalone_html
+from .exporter import (
+    export_collection,
+    export_json,
+    export_markdown,
+    export_standalone_html,
+)
 from .handoff import generate_handoff
 from .hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
 from .mcp_server import McpServer
@@ -121,11 +126,20 @@ def build_parser() -> argparse.ArgumentParser:
     # export
     sp_exp = sub.add_parser(
         "export",
-        help="Export a self-contained redacted HTML replay, Markdown, or JSON transcript (auto-detected by .html/.md/.json).",
+        help="Export one session (.html/.md/.json) or bulk-export an Obsidian-ready folder with `--all -o <dir>`.",
     )
-    sp_exp.add_argument("session_id", help="Session ID or prefix.")
-    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output .html, .md, or .json path.")
+    sp_exp.add_argument("session_id", nargs="?", default=None, help="Session ID or prefix (omit when using --all).")
+    sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output file path (.html/.md/.json) or directory (with --all).")
+    sp_exp.add_argument("--all", dest="export_all", action="store_true", help="Bulk-export matching sessions into a directory with INDEX.md.")
+    sp_exp.add_argument("--format", choices=("markdown", "md", "json", "html"), default="markdown", help="Format for --all bulk export (default: markdown).")
+    sp_exp.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None, help="Filter --all by agent.")
+    sp_exp.add_argument("--project", default=None, help="Filter --all by project.")
+    sp_exp.add_argument("--since", default=None, help="Filter --all by time window (e.g. 30d).")
+    sp_exp.add_argument("--pinned", action="store_true", help="Only export pinned sessions with --all.")
+    sp_exp.add_argument("--tag", default=None, help="Only export sessions with this tag with --all.")
+    sp_exp.add_argument("--limit", type=int, default=500, help="Max sessions for --all (default: 500).")
     sp_exp.add_argument("--no-redact", action="store_true")
+    sp_exp.add_argument("--json", action="store_true", help="Output JSON summary for --all.")
 
     # diff
     sp_diff = sub.add_parser(
@@ -574,13 +588,39 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "export":
             _ensure_indexed(store, no_sync=args.no_sync)
+            if args.export_all:
+                fmt = "markdown" if args.format in ("md", "markdown") else args.format
+                rep = export_collection(
+                    store,
+                    args.output,
+                    fmt=fmt,
+                    agent=args.agent,
+                    project=args.project,
+                    since=args.since,
+                    pinned_only=args.pinned,
+                    tag=args.tag,
+                    limit=args.limit,
+                    redact=not args.no_redact,
+                )
+                if args.json:
+                    print(json.dumps(rep, indent=2, ensure_ascii=False))
+                else:
+                    print(
+                        f"Exported {rep['exported_sessions']} session(s) across {rep['projects']} project(s) "
+                        f"to {rep['output_dir']} (index: {rep['index_path']})"
+                    )
+                return 0
+            if not args.session_id:
+                print("Pass a session_id or `--all` to bulk-export.", file=sys.stderr)
+                return 1
             sess = store.get_session(args.session_id)
             if sess is None:
                 print(f"Session not found: {args.session_id}", file=sys.stderr)
                 return 1
             args.output.parent.mkdir(parents=True, exist_ok=True)
             if args.output.suffix.lower() in (".md", ".markdown"):
-                out_text = export_markdown(sess, redact=not args.no_redact)
+                ann = store.get_annotation(sess.id)
+                out_text = export_markdown(sess, redact=not args.no_redact, annotation=ann)
                 args.output.write_text(out_text, encoding="utf-8")
                 print(f"Exported redacted Markdown transcript to {args.output}")
             elif args.output.suffix.lower() == ".json":

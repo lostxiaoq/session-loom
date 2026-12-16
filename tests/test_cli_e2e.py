@@ -150,6 +150,19 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "unpin", "a91f4c20", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["pinned"] is False
 
+    # export --all (Obsidian / knowledge-base bulk Markdown vault + INDEX.md MOC)
+    bulk_dir = tmp_path / "obsidian-export"
+    assert main([*base, "export", "--all", "-o", str(bulk_dir), "--json"]) == 0
+    bulk_rep = json.loads(capsys.readouterr().out)
+    assert bulk_rep["exported_sessions"] == 6
+    assert bulk_rep["projects"] >= 4
+    idx_txt = (bulk_dir / "INDEX.md").read_text(encoding="utf-8")
+    assert "# AI Coding Sessions Index (6 sessions)" in idx_txt
+    assert "payment-api" in idx_txt
+    md_files = list(bulk_dir.glob("*/*.md"))
+    assert len(md_files) == 6
+    assert all("sk-ant-api03-DemoSecretKey" not in p.read_text(encoding="utf-8") for p in md_files)
+
     # top (dashboard text + budget guardrail + JSON + --since + --fail-over-budget)
     assert main([*base, "top", "--budget", "5.0", "--no-color"]) == 0
     top_txt = capsys.readouterr().out

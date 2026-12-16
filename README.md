@@ -72,10 +72,11 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
 
-# 8. Export a self-contained HTML replay, Obsidian-ready Markdown, or redacted JSON transcript
+# 8. Export a single session (.html/.md/.json) or bulk-export an Obsidian-ready folder with INDEX.md
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o notes.md
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.json
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export --all -o ./ai-sessions-vault/
 
 # 9. Compare two sessions side by side (e.g. Claude Code vs Codex on the same feature)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diff <left-id> <right-id>

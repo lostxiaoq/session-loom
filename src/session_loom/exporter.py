@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import html
 import json
-from typing import Any
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from .handoff import generate_handoff
 from .models import Session
 from .redactor import redact_text
+
+if TYPE_CHECKING:
+    from .store import SessionStore
 
 
 def redact_session_payload(session: Session, *, redact: bool = True) -> tuple[dict[str, Any], int]:
@@ -52,10 +57,19 @@ def export_json(session: Session, *, redact: bool = True) -> str:
     return json.dumps(envelope, indent=2, ensure_ascii=False) + "\n"
 
 
-def export_markdown(session: Session, *, redact: bool = True) -> str:
+def export_markdown(
+    session: Session,
+    *,
+    redact: bool = True,
+    annotation: dict[str, Any] | None = None,
+) -> str:
     """Export an auto-redacted, Obsidian/GitHub-ready Markdown transcript."""
     payload, redaction_count = redact_session_payload(session, redact=redact)
     u = payload["usage"]
+    ann = annotation or {}
+    ann_pinned = bool(ann.get("pinned", False))
+    ann_tags = list(ann.get("tags") or [])
+    ann_note = str(ann.get("note") or "").strip()
     lines = [
         "---",
         f'session_id: "{payload["id"]}"',
@@ -67,14 +81,29 @@ def export_markdown(session: Session, *, redact: bool = True) -> str:
         f"total_tokens: {u['total_tokens']}",
         f"estimated_cost_usd: {payload['estimated_cost_usd']}",
         f"secrets_redacted: {redaction_count}",
-        "---",
-        "",
-        f"# {payload['title'] or payload['id']}",
-        "",
-        f"- **Agent**: `{payload['agent']}` · **Project**: `{payload['project']}` · **Model**: `{payload['model'] or 'n/a'}`",
-        f"- **Tokens**: {u['total_tokens']:,} (cache hit {u['cache_hit_ratio'] * 100:.1f}%) · **Est. Cost**: `${payload['estimated_cost_usd']:.4f}`",
-        "",
     ]
+    if ann_pinned:
+        lines.append("pinned: true")
+    if ann_tags:
+        lines.append("tags:")
+        lines.extend(f"  - {t}" for t in ann_tags)
+    if ann_note:
+        safe_note = redact_text(ann_note, anonymize_home=True).text.replace('"', '\\"') if redact else ann_note.replace('"', '\\"')
+        lines.append(f'note: "{safe_note}"')
+    lines.extend(
+        [
+            "---",
+            "",
+            f"# {payload['title'] or payload['id']}",
+            "",
+            f"- **Agent**: `{payload['agent']}` · **Project**: `{payload['project']}` · **Model**: `{payload['model'] or 'n/a'}`",
+            f"- **Tokens**: {u['total_tokens']:,} (cache hit {u['cache_hit_ratio'] * 100:.1f}%) · **Est. Cost**: `${payload['estimated_cost_usd']:.4f}`",
+            "",
+        ]
+    )
+    if ann_note:
+        lines.append(f"> **Note**: {redact_text(ann_note, anonymize_home=True).text if redact else ann_note}")
+        lines.append("")
     if payload["files_edited"]:
         lines.append("## Files Edited")
         lines.extend(f"- `{p}`" for p in payload["files_edited"])
@@ -101,6 +130,111 @@ def export_markdown(session: Session, *, redact: bool = True) -> str:
                 lines.append(f"  > {tc['output_preview'].splitlines()[0][:200]}")
     lines.append("")
     return "\n".join(lines)
+
+
+def _safe_slug(raw: str, fallback: str = "unknown") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", (raw or "").strip()).strip("-.")
+    return cleaned[:48] or fallback
+
+
+def export_collection(
+    store: SessionStore,
+    output_dir: Path,
+    *,
+    fmt: str = "markdown",
+    agent: str | None = None,
+    project: str | None = None,
+    since: str | None = None,
+    pinned_only: bool = False,
+    tag: str | None = None,
+    limit: int = 500,
+    redact: bool = True,
+) -> dict[str, Any]:
+    """Bulk-export sessions into an Obsidian/knowledge-base directory with an INDEX.md MOC."""
+    summaries = store.list_sessions(
+        agent=agent,
+        project=project,
+        since=since,
+        pinned_only=pinned_only,
+        tag=tag,
+        limit=limit,
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    ext = "json" if fmt == "json" else ("html" if fmt == "html" else "md")
+
+    by_project: dict[str, list[dict[str, Any]]] = {}
+    exported = 0
+
+    for item in summaries:
+        sess = store.get_session(str(item["id"]))
+        if sess is None:
+            continue
+        proj_slug = _safe_slug(sess.project, "unknown")
+        date_prefix = (sess.updated_at or "undated")[:10]
+        raw_sid = sess.id.split(":", 1)[-1]
+        short_id = _safe_slug(raw_sid[:12], "session")
+        rel_path = Path(proj_slug) / f"{date_prefix}_{sess.agent}_{short_id}.{ext}"
+        dest = output_dir / rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+
+        ann = {
+            "pinned": bool(item.get("pinned", False)),
+            "tags": list(item.get("tags") or []),
+            "note": str(item.get("note") or ""),
+        }
+        if fmt == "json":
+            content = export_json(sess, redact=redact)
+        elif fmt == "html":
+            content = export_standalone_html(sess, redact=redact)
+        else:
+            content = export_markdown(sess, redact=redact, annotation=ann)
+
+        dest.write_text(content, encoding="utf-8")
+        exported += 1
+        by_project.setdefault(sess.project or "(unknown)", []).append(
+            {
+                "id": sess.id,
+                "agent": sess.agent,
+                "title": redact_text(sess.title, anonymize_home=True).text if redact else sess.title,
+                "updated_at": sess.updated_at,
+                "pinned": ann["pinned"],
+                "tags": ann["tags"],
+                "rel_path": rel_path.as_posix(),
+                "total_tokens": sess.usage.total_tokens,
+                "estimated_cost_usd": round(sess.estimated_cost_usd, 4),
+            }
+        )
+
+    moc_lines = [
+        f"# AI Coding Sessions Index ({exported} sessions)",
+        "",
+        "_Auto-exported & secret-redacted by `session-loom` — ready for Obsidian, Logseq, or Git._",
+        "",
+    ]
+    for proj_name in sorted(by_project.keys()):
+        entries = by_project[proj_name]
+        moc_lines.append(f"## {proj_name} ({len(entries)})")
+        moc_lines.append("")
+        for e in entries:
+            star = "★ " if e["pinned"] else ""
+            tags_s = (" " + " ".join(f"`#{t}`" for t in e["tags"])) if e["tags"] else ""
+            date_s = (e["updated_at"] or "")[:10]
+            moc_lines.append(
+                f"- {star}[{e['title'] or e['id']}]({e['rel_path']}) "
+                f"— `{e['agent']}` · {date_s} · `${e['estimated_cost_usd']:.2f}`{tags_s}"
+            )
+        moc_lines.append("")
+
+    index_path = output_dir / "INDEX.md"
+    index_path.write_text("\n".join(moc_lines), encoding="utf-8")
+
+    return {
+        "output_dir": str(output_dir),
+        "index_path": str(index_path),
+        "format": fmt,
+        "exported_sessions": exported,
+        "projects": len(by_project),
+    }
 
 
 def export_standalone_html(session: Session, *, redact: bool = True) -> str:
