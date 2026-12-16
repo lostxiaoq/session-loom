@@ -11,6 +11,7 @@ from pathlib import Path
 from . import __version__
 from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
+from .audit import audit_secrets, format_audit_text
 from .card import generate_card_svg
 from .compare import compare_sessions, format_comparison_markdown
 from .completion import generate_completion
@@ -379,6 +380,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp_pr.add_argument("--limit", type=int, default=20)
     sp_pr.add_argument("-o", "--output", type=Path, default=None, help="Write Markdown prompt library to a file.")
     sp_pr.add_argument("--json", action="store_true")
+
+    # audit (local transcript secret-leak scanner)
+    sp_aud = sub.add_parser(
+        "audit",
+        help="Scan local transcripts across all 16 agents for plaintext API keys, tokens, and secrets (masked output only).",
+    )
+    sp_aud.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_aud.add_argument("--project", default=None)
+    sp_aud.add_argument("--since", default=None, help="Filter sessions updated since date or window (e.g. 30d).")
+    sp_aud.add_argument("--limit", type=int, default=50)
+    sp_aud.add_argument(
+        "--fail-on-secrets",
+        action="store_true",
+        help="Exit with code 2 when any plaintext credential finding is detected.",
+    )
+    sp_aud.add_argument("--json", action="store_true")
 
     # completion
     sp_comp = sub.add_parser(
@@ -1044,6 +1061,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Wrote {len(items)} prompt(s) to {args.output}")
             else:
                 print(md)
+            return 0
+
+        if args.command == "audit":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            rep = audit_secrets(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_audit_text(rep))
+            if args.fail_on_secrets and rep["total_findings"] > 0:
+                return 2
             return 0
 
         if args.command == "completion":

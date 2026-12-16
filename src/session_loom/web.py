@@ -12,6 +12,7 @@ from typing import Any
 
 from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import archive_sessions, audit_claude_retention
+from .audit import audit_secrets
 from .card import generate_card_svg
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
@@ -78,6 +79,22 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/api/guard":
                 self._send_json(audit_claude_retention(store).to_dict())
+                return
+
+            if path == "/api/audit":
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                limit = int((qs.get("limit") or ["50"])[0])
+                self._send_json(
+                    audit_secrets(
+                        store,
+                        agent=agent,
+                        project=project,
+                        since=since,
+                        limit=min(limit, 200),
+                    )
+                )
                 return
 
             if path == "/api/doctor":

@@ -93,3 +93,43 @@ def redact_text(text: str, *, anonymize_home: bool = True) -> RedactionResult:
 
 def redact_str(text: str, *, anonymize_home: bool = True) -> str:
     return redact_text(text, anonymize_home=anonymize_home).text
+
+
+def _mask_secret(raw: str) -> str:
+    """Return a strictly masked preview that NEVER exposes the full credential."""
+    s = raw.strip()
+    if s.startswith("-----BEGIN "):
+        return "-----BEGIN PRIVATE KEY-----***"
+    if len(s) <= 10:
+        return "***"
+    head = s[:6] if len(s) >= 16 else s[:3]
+    tail = s[-4:]
+    return f"{head}***{tail}"
+
+
+def scan_secrets(text: str) -> list[dict[str, str]]:
+    """Scan text for all 16 credential families, returning strictly masked findings only."""
+    if not text:
+        return []
+    findings: list[dict[str, str]] = []
+    # Work on a copy replacing matches with placeholders so overlapping generic patterns
+    # (like ENV_SECRET after ANTHROPIC_KEY) do not double-count the same secret.
+    remaining = text
+    for label, pattern in _SECRET_PATTERNS:
+        for match in pattern.finditer(remaining):
+            if label == "BEARER_TOKEN":
+                val = match.group(0)[len(match.group(1)) :]
+            elif label in ("ENV_SECRET", "BASIC_AUTH_URL"):
+                val = match.group(2)
+            else:
+                val = match.group(0)
+            if "[REDACTED:" in val:
+                continue
+            findings.append({"kind": label, "masked": _mask_secret(val)})
+        if label in ("BEARER_TOKEN", "ENV_SECRET"):
+            remaining = pattern.sub(lambda m, _l=label: f"{m.group(1)}[REDACTED:{_l}]", remaining)
+        elif label == "BASIC_AUTH_URL":
+            remaining = pattern.sub(lambda m, _l=label: f"{m.group(1)}[REDACTED:{_l}]@", remaining)
+        else:
+            remaining = pattern.sub(lambda _, _l=label: f"[REDACTED:{_l}]", remaining)
+    return findings

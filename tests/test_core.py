@@ -142,6 +142,7 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
             "get_waste_leaderboard",
             "annotate_session",
             "extract_top_prompts",
+            "audit_session_secrets",
         } <= tool_names
 
         search_res = srv.handle_request(
@@ -255,6 +256,20 @@ def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
         prompts_list = json.loads(prompts_res["result"]["content"][0]["text"])["prompts"]
         assert len(prompts_list) >= 4
         assert all("sk-ant-api03-DemoSecretKey" not in p["prompt"] for p in prompts_list)
+
+        audit_res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {"name": "audit_session_secrets", "arguments": {"limit": 10}},
+            }
+        )
+        assert audit_res is not None and not audit_res["result"]["isError"]
+        audit_text = audit_res["result"]["content"][0]["text"]
+        audit_data = json.loads(audit_text)
+        assert audit_data["total_findings"] >= 1
+        assert "sk-ant-api03-DemoSecretKey" not in audit_text
 
 
 def test_archive_vault_and_claude_retention_guard(tmp_path: Path) -> None:
@@ -679,6 +694,12 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 prompts_resp = json.loads(r.read().decode("utf-8"))
                 assert len(prompts_resp) >= 4
                 assert all("category" in p and "prompt" in p for p in prompts_resp)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/audit", timeout=5) as r:
+                raw_audit = r.read().decode("utf-8")
+                audit_resp = json.loads(raw_audit)
+                assert audit_resp["total_findings"] >= 1
+                assert "sk-ant-api03-DemoSecretKey" not in raw_audit
 
             with urllib.request.urlopen(
                 f"http://127.0.0.1:{port}/api/sessions/claude:a91f4c20-8e31-41b2",

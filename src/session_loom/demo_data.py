@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .analytics import compute_analytics, compute_waste_leaderboard
+from .audit import audit_secrets
 from .card import generate_card_svg
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -370,6 +371,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "slack": format_digest(dig_7, fmt="slack"),
         }
         prompts_bundle = extract_prompts(store, limit=30)
+        audit_bundle = audit_secrets(store, limit=25)
 
     demo_annotations: dict[str, dict[str, Any]] = {
         "claude:a91f4c20-8e31-41b2": {
@@ -411,6 +413,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "card_svg": {"dark": card_dark, "light": card_light},
             "digest": digest_bundle,
             "prompts": prompts_bundle,
+            "audit": audit_bundle,
             "guard": {
                 "at_risk_default_30d": True,
                 "effective_days": 30,

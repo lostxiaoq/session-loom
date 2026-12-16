@@ -28,6 +28,7 @@ SUBCOMMANDS: tuple[str, ...] = (
     "card",
     "archive",
     "guard",
+    "audit",
     "hook",
     "doctor",
     "setup-mcp",

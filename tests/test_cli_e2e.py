@@ -192,6 +192,14 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
     assert "# Cross-Agent Prompt Library" in pr_md_path.read_text(encoding="utf-8")
 
+    # audit (secret leak scanner — masked output only + --fail-on-secrets exit code 2)
+    assert main([*base, "audit", "--fail-on-secrets", "--json"]) == 2
+    aud_raw = capsys.readouterr().out
+    assert "sk-ant-api03-DemoSecretKey" not in aud_raw
+    aud_js = json.loads(aud_raw)
+    assert aud_js["total_findings"] >= 1
+    assert aud_js["findings"][0]["kind"] == "ANTHROPIC_KEY"
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
@@ -202,3 +210,4 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
         assert "top" in comp_out
         assert "hook" in comp_out
         assert "prompts" in comp_out
+        assert "audit" in comp_out

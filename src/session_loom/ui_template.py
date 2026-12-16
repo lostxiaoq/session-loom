@@ -929,6 +929,7 @@ function demoApi(path) {{
     return items.filter(w => allowed.has(w.id));
   }}
   if (u.pathname === '/api/guard') return DEMO.guard;
+  if (u.pathname === '/api/audit') return DEMO.audit || {{ sessions_scanned: DEMO.sessions.length, sessions_with_secrets: 0, total_findings: 0, by_kind: [], by_agent: [], findings: [] }};
   if (u.pathname === '/api/prompts') {{
     const cat = (u.searchParams.get('category') || '').toLowerCase();
     let list = DEMO.prompts || [];
@@ -1498,10 +1499,11 @@ async function renderAnalytics() {{
   document.getElementById('btn-stats').classList.add('active');
   const sinceQ = state.analyticsSince ? `?since=${{encodeURIComponent(state.analyticsSince)}}` : '';
   const wasteQ = state.analyticsSince ? `?limit=6&since=${{encodeURIComponent(state.analyticsSince)}}` : '?limit=6';
-  const [data, guard, waste] = await Promise.all([
+  const [data, guard, waste, audit] = await Promise.all([
     apiGet('/api/stats' + sinceQ),
     apiGet('/api/guard'),
     apiGet('/api/waste' + wasteQ),
+    apiGet('/api/audit' + sinceQ),
   ]);
   state.stats = data;
   state.guard = guard;
@@ -1596,6 +1598,18 @@ async function renderAnalytics() {{
             <span class="bar-val">$${{(w.estimated_cost_usd||0).toFixed(2)}}</span>
           </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}}
       </div>
+    </div>
+    <div class="card" id="audit-card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <h3 style="margin:0">Local Transcript Secret-Leak Audit (16 Credential Rules · Masked Only)</h3>
+        <span class="tc-kind" style="color:${{(audit && audit.total_findings > 0) ? 'var(--warn)' : 'var(--ok)'}}">${{(audit && audit.total_findings > 0) ? `${{audit.total_findings}} finding(s) in ${{audit.sessions_with_secrets}} session(s)` : 'Clean · 0 findings'}}</span>
+      </div>
+      ${{(audit && audit.findings && audit.findings.length) ? audit.findings.slice(0, 8).map(f => `
+        <div class="bar-row clickable" data-jump-sess="${{esc(f.session_id)}}" data-jump-turn="${{f.turn_index}}" title="Click to inspect redacted turn #${{f.turn_index + 1}}">
+          <span style="font-family:var(--mono);font-size:11px"><strong style="color:var(--warn)">${{esc(f.kind)}}</strong> · ${{esc(f.agent)}}</span>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(f.masked)}} · ${{esc(f.project)}} (#${{f.turn_index + 1}})</span>
+          <span class="bar-val">Inspect →</span>
+        </div>`).join('') : '<div style="font-size:12px;color:var(--muted)">No plaintext API keys or tokens detected across indexed sessions.</div>'}}
     </div>
     <div class="card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
@@ -1713,7 +1727,8 @@ async function renderAnalytics() {{
     openBlameModal(el.dataset.blameFile);
   }}));
   pane.querySelectorAll('[data-jump-sess]').forEach(el => el.addEventListener('click', () => {{
-    selectSession(el.dataset.jumpSess);
+    const turnIdx = el.dataset.jumpTurn !== undefined ? Number(el.dataset.jumpTurn) : null;
+    selectSession(el.dataset.jumpSess, turnIdx);
   }}));
   const archBtn = document.getElementById('btn-archive-now');
   if (archBtn) {{
@@ -2338,7 +2353,7 @@ let cmdVisibleItems = [];
 
 function buildCommandItems() {{
   const actions = [
-    {{ cat: 'Action', label: 'Open Analytics & 30-Day Spend Trend', kbd: '', run: () => renderAnalytics() }},
+    {{ cat: 'Action', label: 'Open Analytics, Budget Guardrail & Secret Audit', kbd: '', run: () => renderAnalytics() }},
     {{ cat: 'Action', label: 'Open Cross-Agent Prompt Library', kbd: '', run: () => openPromptsModal() }},
     {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
     {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},

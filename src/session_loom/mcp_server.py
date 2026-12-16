@@ -8,6 +8,7 @@ from typing import Any, TextIO
 
 from . import __version__
 from .analytics import compute_analytics, compute_waste_leaderboard
+from .audit import audit_secrets
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -231,6 +232,19 @@ MCP_TOOLS: list[dict[str, Any]] = [
                     "enum": ["bugfix", "testing", "performance", "architecture", "security", "general"],
                 },
                 "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 50},
+            },
+        },
+    },
+    {
+        "name": "audit_session_secrets",
+        "description": "Scan local coding sessions across all 16 agents for plaintext API keys, tokens, and secrets. Returns strictly masked previews only (never exposes raw credentials).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
             },
         },
     },
@@ -504,6 +518,16 @@ class McpServer:
                 limit=int(args.get("limit") or 15),
             )
             return json.dumps({"prompts": items}, indent=2, ensure_ascii=False)
+
+        if name == "audit_session_secrets":
+            rep = audit_secrets(
+                self.store,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+                limit=int(args.get("limit") or 25),
+            )
+            return json.dumps(rep, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 
