@@ -633,6 +633,7 @@ def test_web_ui_server_endpoints_and_demo_generator(tmp_path: Path) -> None:
                 assert "cmd-palette" in html
                 assert "btn-prompts" in html
                 assert "prompts-modal" in html
+                assert "budget-limit-input" in html
                 assert "btn-pin-session" in html
                 assert "tag-add-input" in html
                 assert "session-note-input" in html

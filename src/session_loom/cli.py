@@ -171,6 +171,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Only include sessions updated within window (e.g. 24h, 7d, 30d, or 2026-12-01).",
     )
     sp_top.add_argument("--limit", type=int, default=5, help="Rows to show in watchlist (default: 5).")
+    sp_top.add_argument(
+        "--budget",
+        type=float,
+        default=None,
+        help="Optional spend guardrail in USD (displays progress gauge & warns at 80%%/100%%).",
+    )
+    sp_top.add_argument(
+        "--fail-over-budget",
+        action="store_true",
+        help="Exit with code 2 when estimated spend exceeds --budget (useful in cron/CI alerts).",
+    )
     sp_top.add_argument("--watch", action="store_true", help="Continuously refresh dashboard in place.")
     sp_top.add_argument("--interval", type=float, default=5.0, help="Refresh interval in seconds for --watch.")
     sp_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
@@ -948,7 +959,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     while True:
                         _ensure_indexed(store, no_sync=args.no_sync)
                         snap = build_top_snapshot(
-                            store, agent=args.agent, since=args.since, limit=args.limit
+                            store,
+                            agent=args.agent,
+                            since=args.since,
+                            budget_usd=args.budget,
+                            limit=args.limit,
                         )
                         sys.stdout.write("\033[2J\033[H")
                         print(render_top_dashboard(snap, color=use_color, width=cols))
@@ -958,11 +973,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 except KeyboardInterrupt:
                     return 0
             _ensure_indexed(store, no_sync=args.no_sync)
-            snap = build_top_snapshot(store, agent=args.agent, since=args.since, limit=args.limit)
+            snap = build_top_snapshot(
+                store,
+                agent=args.agent,
+                since=args.since,
+                budget_usd=args.budget,
+                limit=args.limit,
+            )
             if args.json:
                 print(json.dumps(snap, indent=2, ensure_ascii=False))
             else:
                 print(render_top_dashboard(snap, color=use_color, width=cols))
+            if (
+                args.fail_over_budget
+                and isinstance(snap.get("budget"), dict)
+                and snap["budget"]["status"] == "over"
+            ):
+                return 2
             return 0
 
         if args.command == "hook":

@@ -60,20 +60,36 @@ def build_top_snapshot(
     *,
     agent: str | None = None,
     since: str | None = None,
+    budget_usd: float | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
-    """Assemble analytics, friction watchlist, and annotation totals for `session-loom top`."""
+    """Assemble analytics, friction watchlist, budget status, and annotation totals for `session-loom top`."""
     stats = compute_analytics(store, agent=agent, since=since)
     waste = compute_waste_leaderboard(store, agent=agent, since=since, limit=limit)
     pinned_count = int(
         store._conn.execute("SELECT COUNT(*) FROM session_annotations WHERE pinned = 1").fetchone()[0]
     )
     tags = store.list_tags()
+    spent = float(stats.get("estimated_cost_usd") or 0.0)
+    budget_info: dict[str, Any] | None = None
+    if budget_usd is not None and budget_usd > 0:
+        ratio = spent / budget_usd
+        pct = round(ratio * 100.0, 1)
+        status = "over" if spent > budget_usd else ("warn" if ratio >= 0.8 else "ok")
+        budget_info = {
+            "limit_usd": round(budget_usd, 4),
+            "spent_usd": round(spent, 4),
+            "remaining_usd": round(budget_usd - spent, 4),
+            "ratio": round(ratio, 4),
+            "percent": pct,
+            "status": status,
+        }
     return {
         "agent": agent or "all",
         "since": since or "all-time",
         "stats": stats,
         "waste": waste,
+        "budget": budget_info,
         "pinned_count": pinned_count,
         "tag_count": len(tags),
     }
@@ -120,6 +136,17 @@ def render_top_dashboard(
         f"{c_bold}Est. Spend:{c_reset} {c_green}{_fmt_cost(total_cost)}{c_reset}   "
         f"{c_dim}★{snapshot['pinned_count']} pinned · {snapshot['tag_count']} tags · {total_errors} err{c_reset}"
     )
+
+    budget = snapshot.get("budget")
+    if isinstance(budget, dict):
+        b_status = str(budget.get("status") or "ok")
+        b_col = c_red if b_status == "over" else (c_yellow if b_status == "warn" else c_green)
+        b_tag = "OVER BUDGET" if b_status == "over" else ("NEAR LIMIT" if b_status == "warn" else "ON TRACK")
+        b_bar = _bar(float(budget.get("ratio") or 0.0), width=22)
+        lines.append(
+            f"  {c_bold}Budget:{c_reset}   {b_col}{b_bar}  {budget['percent']:5.1f}%  "
+            f"({_fmt_cost(budget['spent_usd'])} / {_fmt_cost(budget['limit_usd'])})  [{b_tag}]{c_reset}"
+        )
 
     if total_sessions == 0:
         lines.append("")

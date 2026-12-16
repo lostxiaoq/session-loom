@@ -67,8 +67,8 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search
 # 6. Generate a redacted, token-budgeted cross-agent handoff brief
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
 
-# 7. Terminal spend, token, cache-hit & friction dashboard across all 16 agents (supports --watch)
-uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --since 7d
+# 7. Terminal spend, budget guardrail, cache-hit & friction dashboard across all 16 agents (--watch / --budget)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --since 7d --budget 25
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
 

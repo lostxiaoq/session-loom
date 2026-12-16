@@ -150,13 +150,18 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "unpin", "a91f4c20", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["pinned"] is False
 
-    # top (dashboard text + JSON + --since)
-    assert main([*base, "top", "--no-color"]) == 0
+    # top (dashboard text + budget guardrail + JSON + --since + --fail-over-budget)
+    assert main([*base, "top", "--budget", "5.0", "--no-color"]) == 0
     top_txt = capsys.readouterr().out
     assert "session-loom top" in top_txt
     assert "By Coding Agent" in top_txt
     assert "Daily Token Trend" in top_txt
     assert "Friction & Spend Watchlist" in top_txt
+    assert "ON TRACK" in top_txt
+
+    assert main([*base, "top", "--budget", "0.05", "--fail-over-budget", "--json"]) == 2
+    over_js = json.loads(capsys.readouterr().out)
+    assert over_js["budget"]["status"] == "over"
 
     assert main(["top", "--since", "2026-12-09T00:00:00Z", "--json", "--db", str(db), "--no-sync"]) == 0
     top_js = json.loads(capsys.readouterr().out)

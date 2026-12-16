@@ -1506,7 +1506,7 @@ async function renderAnalytics() {
       <div class="detail-top">
         <div>
           <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
-          <div class="detail-sub">Unified local telemetry across 14 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
+          <div class="detail-sub">Unified local telemetry across 16 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
         </div>
         <div class="detail-bar" style="margin-bottom:0">
           ${[['', 'All time'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']].map(([val, lbl]) => `<button type="button" class="tab-btn ${state.analyticsSince===val?'active':''}" data-an-since="${val}">${lbl}</button>`).join('')}
@@ -1521,6 +1521,22 @@ async function renderAnalytics() {
         <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${(data.estimated_cost_usd||0).toFixed(2)}</div></div>
       </div>
       ${shieldHtml}
+      <div class="card" id="budget-card" style="margin-top:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:13px">Spend Budget Guardrail</strong>
+            <span id="budget-status-pill" class="tc-kind">ON TRACK</span>
+          </div>
+          <label style="font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px">
+            Target (USD):
+            <input id="budget-limit-input" class="annot-input" type="number" min="0.01" step="0.5" style="width:88px" />
+          </label>
+        </div>
+        <div class="bar-track" style="height:10px;border-radius:999px;overflow:hidden">
+          <div id="budget-bar-fill" class="bar-fill" style="width:0%;height:100%;transition:width .2s"></div>
+        </div>
+        <div id="budget-summary-line" style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
+      </div>
     </div>
     ${renderDailyTrend(data.by_day || [])}
     <div class="analytics-grid">
@@ -1586,6 +1602,38 @@ async function renderAnalytics() {
     state.analyticsSince = btn.dataset.anSince;
     renderAnalytics();
   }));
+
+  const BUDGET_KEY = 'session-loom-budget-usd-v1';
+  const spentUsd = Number(data.estimated_cost_usd || 0);
+  const budgetInp = document.getElementById('budget-limit-input');
+  const defaultBudget = DEMO ? 1.0 : 25.0;
+  let storedBudget = defaultBudget;
+  try {
+    const rawB = Number(localStorage.getItem(BUDGET_KEY));
+    if (Number.isFinite(rawB) && rawB > 0) storedBudget = rawB;
+  } catch (_) {}
+  budgetInp.value = String(storedBudget);
+  function updateBudgetGauge() {
+    const limit = Math.max(0.01, Number(budgetInp.value) || defaultBudget);
+    try { localStorage.setItem(BUDGET_KEY, String(limit)); } catch (_) {}
+    const ratio = spentUsd / limit;
+    const pct = Math.round(ratio * 1000) / 10;
+    const status = spentUsd > limit ? 'OVER BUDGET' : (ratio >= 0.8 ? 'NEAR LIMIT' : 'ON TRACK');
+    const col = spentUsd > limit ? 'var(--err)' : (ratio >= 0.8 ? 'var(--warn)' : 'var(--ok)');
+    const fill = document.getElementById('budget-bar-fill');
+    const pill = document.getElementById('budget-status-pill');
+    const line = document.getElementById('budget-summary-line');
+    if (fill) { fill.style.width = `${Math.min(100, pct).toFixed(1)}%`; fill.style.background = col; }
+    if (pill) { pill.textContent = status; pill.style.color = col; pill.style.borderColor = col; }
+    if (line) {
+      const rem = limit - spentUsd;
+      line.textContent = rem >= 0
+        ? `$${spentUsd.toFixed(3)} / $${limit.toFixed(2)} used (${pct.toFixed(1)}%) · $${rem.toFixed(3)} remaining in current window`
+        : `$${spentUsd.toFixed(3)} / $${limit.toFixed(2)} used (${pct.toFixed(1)}%) · exceeded by $${Math.abs(rem).toFixed(3)}`;
+    }
+  }
+  updateBudgetGauge();
+  budgetInp.addEventListener('input', updateBudgetGauge);
 
   let digestFmt = 'markdown';
   async function renderDigestPreview() {
