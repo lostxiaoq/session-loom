@@ -29,6 +29,7 @@ from .exporter import (
 from .handoff import generate_handoff
 from .hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
 from .mcp_server import McpServer
+from .onboarding import format_init_text, run_init
 from .parsers import SUPPORTED_AGENTS
 from .pr_notes import detect_git_context, generate_pr_notes
 from .prompts import extract_prompts, format_prompts_markdown
@@ -69,6 +70,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-sync", action="store_true", help="Skip automatic incremental sync.")
 
     sub = p.add_subparsers(dest="command", required=True)
+
+    # init (1-command safe onboarding wizard)
+    sp_init = sub.add_parser(
+        "init",
+        help="1-command local setup: sync all 16 agents, enable 30-day purge shield, archive vault & configure MCP (dry-run by default; pass --apply).",
+    )
+    sp_init.add_argument(
+        "--apply",
+        action="store_true",
+        help="Execute sync, retention fix, vault archive & MCP registration (default is safe dry-run).",
+    )
+    sp_init.add_argument("--no-guard", action="store_true", help="Skip Claude Code cleanupPeriodDays fix.")
+    sp_init.add_argument("--no-archive", action="store_true", help="Skip permanent vault archiving.")
+    sp_init.add_argument("--no-mcp", action="store_true", help="Skip MCP client auto-registration.")
+    sp_init.add_argument("--days", type=int, default=3650, help="Retention days for Claude Code guard (default: 3650).")
+    sp_init.add_argument("--json", action="store_true")
 
     # sync
     sp_sync = sub.add_parser("sync", help="Scan and incrementally index local coding agent sessions.")
@@ -507,6 +524,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     with SessionStore(args.db) as store:
+        if args.command == "init":
+            rep = run_init(
+                store,
+                apply=args.apply,
+                sync=not args.no_sync,
+                fix_guard=not args.no_guard,
+                archive=not args.no_archive,
+                setup_mcp=not args.no_mcp,
+                retention_days=args.days,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_init_text(rep))
+            return 0
+
         if args.command == "sync":
             report = store.sync(
                 agents=set(args.agent) if args.agent else None,

@@ -1212,3 +1212,95 @@ def test_regex_and_role_filtered_search_and_mcp(tmp_path: Path) -> None:
         assert mcp_hits[0]["session_id"] == "claude:rx-1"
         assert mcp_hits[0]["turn_index"] == 1
         assert mcp_hits[0]["role"] == "assistant"
+
+
+def test_init_onboarding_dry_run_apply_and_idempotency(tmp_path: Path) -> None:
+    from session_loom.onboarding import format_init_text, run_init
+
+    fake_home = tmp_path / "home"
+    claude_proj = fake_home / ".claude" / "projects" / "-tmp-demo"
+    claude_proj.mkdir(parents=True)
+    # Create a minimal synthetic Claude Code JSONL transcript
+    sample_jsonl = claude_proj / "abc12345.jsonl"
+    sample_jsonl.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "timestamp": "2026-12-17T10:00:00Z",
+                "cwd": "/tmp/demo",
+                "message": {"role": "user", "content": "Add health check endpoint"},
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-17T10:00:10Z",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-5",
+                    "content": [{"type": "text", "text": "Added /health endpoint and tests."}],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    settings_path = fake_home / ".claude" / "settings.json"
+    settings_path.write_text(json.dumps({"theme": "dark"}), encoding="utf-8")
+    vault_dir = tmp_path / "vault"
+
+    with SessionStore(tmp_path / "init.db") as store:
+        # 1. Dry-run MUST NOT mutate settings.json, vault, or ~/.claude.json
+        dry = run_init(
+            store,
+            apply=False,
+            home=fake_home,
+            vault_dir=vault_dir,
+            command_override=("session-loom", ["mcp"]),
+        )
+        assert dry["apply"] is False
+        assert "claude" in dry["detected_agents"]
+        assert dry["sync"]["status"] == "would_sync"
+        assert dry["guard"]["status"] == "would_protect"
+        assert dry["archive"]["status"] == "would_archive"
+        assert dry["mcp"]["status"] == "would_configure"
+        assert "cleanupPeriodDays" not in json.loads(settings_path.read_text(encoding="utf-8"))
+        assert not vault_dir.exists()
+        assert not (fake_home / ".claude.json").exists()
+        dry_txt = format_init_text(dry)
+        assert "DRY-RUN" in dry_txt
+        assert "session-loom init --apply" in dry_txt
+
+        # 2. --apply executes sync, retention shield (preserving existing keys), vault archive & MCP registration
+        applied = run_init(
+            store,
+            apply=True,
+            home=fake_home,
+            vault_dir=vault_dir,
+            command_override=("session-loom", ["mcp"]),
+        )
+        assert applied["sync"]["status"] == "synced"
+        assert applied["sync"]["total_sessions"] == 1
+        assert applied["guard"]["status"] == "protected"
+        cfg = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert cfg["theme"] == "dark"
+        assert cfg["cleanupPeriodDays"] == 3650
+        assert applied["archive"]["status"] == "archived"
+        assert applied["archive"]["archived_new"] == 1
+        assert applied["mcp"]["status"] == "configured"
+        assert (fake_home / ".claude.json").is_file()
+        assert "APPLIED" in format_init_text(applied)
+
+        # 3. Re-running --apply is 100% idempotent
+        second = run_init(
+            store,
+            apply=True,
+            home=fake_home,
+            vault_dir=vault_dir,
+            command_override=("session-loom", ["mcp"]),
+        )
+        assert second["guard"]["status"] == "already_protected"
+        assert second["archive"]["archived_new"] == 0
+        assert second["archive"]["unchanged"] == 1
+        assert second["mcp"]["status"] == "already_configured"

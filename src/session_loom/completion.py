@@ -5,6 +5,7 @@ from __future__ import annotations
 from .parsers import SUPPORTED_AGENTS
 
 SUBCOMMANDS: tuple[str, ...] = (
+    "init",
     "sync",
     "list",
     "search",

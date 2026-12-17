@@ -25,6 +25,7 @@
 - Hermes Agent (`~/.hermes/state.db`, read-only SQLite)
 
 ## Quick Commands
+- `session-loom init [--apply]`: 1-command onboarding wizard (safe dry-run by default): sync all 16 local agents, enable Claude Code 30-day purge shield, archive to permanent local vault, and register the 17-tool MCP server with `.bak` backups.
 - `session-loom guard --fix && session-loom archive && session-loom hook install`: Prevent Claude Code 30-day silent deletion, snapshot all sessions to permanent vault, and install a reversible background `post-commit` Git hook.
 - `session-loom search <query>` (aliases `grep`, `rg`, flags `-E/--regex`, `--role user|assistant`, `--since`): Full-text FTS5, CJK substring, and regex search across all 16 coding agents with ANSI highlighting and auto-redacted snippets.
 - `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with `Cmd+K` Command Palette, live search + `.*` regex toggle, project/tag/pinned filters, in-session turn find, rich Markdown, compare diff, analytics & SVG card.

@@ -251,11 +251,18 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     tools_txt = capsys.readouterr().out
     assert "Tool Calls:" in tools_txt
 
+    # init (dry-run JSON check — safe, never mutates real home)
+    assert main([*base, "init", "--json"]) == 0
+    init_js = json.loads(capsys.readouterr().out)
+    assert init_js["apply"] is False
+    assert "guard" in init_js and "archive" in init_js and "mcp" in init_js
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
         comp_out = capsys.readouterr().out
         assert "session-loom" in comp_out
+        assert "init" in comp_out
         assert "pr-notes" in comp_out
         assert "pin" in comp_out
         assert "top" in comp_out

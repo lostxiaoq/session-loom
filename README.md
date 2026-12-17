@@ -48,7 +48,11 @@
 Run directly with [`uvx`](https://docs.astral.sh/uv/) (Python 3.10+ stdlib only — zero third-party packages):
 
 ```bash
-# 1. Audit Claude Code's 30-day silent deletion risk & back up all sessions to a permanent local vault
+# 0. One-command safe onboarding: preview first, then --apply (sync + 30d purge shield + vault + 17-tool MCP)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom init
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom init --apply
+
+# 1. Or run retention guard & vault backup individually
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom guard
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom archive
 
