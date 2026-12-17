@@ -9,6 +9,7 @@ from typing import Any
 from .analytics import compute_analytics, compute_waste_leaderboard
 from .audit import audit_secrets
 from .card import generate_card_svg
+from .commands import extract_commands
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
@@ -372,6 +373,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "slack": format_digest(dig_7, fmt="slack"),
         }
         prompts_bundle = extract_prompts(store, limit=30)
+        commands_bundle = extract_commands(store, limit=60)
         audit_bundle = audit_secrets(store, limit=25)
 
     demo_annotations: dict[str, dict[str, Any]] = {
@@ -415,6 +417,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "card_svg": {"dark": card_dark, "light": card_light},
             "digest": digest_bundle,
             "prompts": prompts_bundle,
+            "commands": commands_bundle,
             "audit": audit_bundle,
             "guard": {
                 "at_risk_default_30d": True,

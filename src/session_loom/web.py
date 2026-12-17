@@ -14,6 +14,7 @@ from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import archive_sessions, audit_claude_retention
 from .audit import audit_secrets
 from .card import generate_card_svg
+from .commands import extract_commands
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -174,6 +175,26 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         since=since,
                         category=category,
                         limit=min(limit, 100),
+                    )
+                )
+                return
+
+            if path == "/api/commands":
+                q = (qs.get("q") or [None])[0]
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                status = (qs.get("status") or [None])[0]
+                limit = int((qs.get("limit") or ["60"])[0])
+                self._send_json(
+                    extract_commands(
+                        store,
+                        query=q,
+                        agent=agent,
+                        project=project,
+                        since=since,
+                        status=status,
+                        limit=min(limit, 200),
                     )
                 )
                 return

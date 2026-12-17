@@ -500,6 +500,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
       <button class="btn primary" id="btn-install-local" style="display:none" title="Run session-loom on your own 16 local agents in 1 command">Run Locally</button>
       <button class="btn" id="btn-cmd-palette" title="Open Command Palette (Cmd+K / Ctrl+K)">⌘K</button>
       <button class="btn" id="btn-prompts" title="Browse & copy your best reusable prompts across all 16 agents">Prompts</button>
+      <button class="btn" id="btn-commands" title="Explore & copy deduplicated shell commands executed across all 16 agents">Commands</button>
       <button class="btn" id="btn-compare" title="Compare two sessions side by side (c)">Compare</button>
       <button class="btn" id="btn-distill" title="Distill AGENTS.md from multi-agent history (d)">Distill</button>
       <button class="btn" id="btn-stats">Analytics</button>
@@ -751,6 +752,28 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   </div>
 </div>
 
+<!-- Cross-Agent Shell Command History Modal -->
+<div class="modal-backdrop" id="commands-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <strong>Cross-Agent Shell Command History (Auto-Redacted)</strong>
+        <span class="tc-kind" id="commands-summary"></span>
+      </div>
+      <button class="btn" data-close="commands-modal">Close</button>
+    </div>
+    <div class="modal-controls">
+      <div id="commands-status" style="display:flex;gap:5px;flex-wrap:wrap">
+        <button type="button" class="chip active" data-cstat="">All</button>
+        <button type="button" class="chip" data-cstat="succeeded">Succeeded</button>
+        <button type="button" class="chip" data-cstat="failed">Failed</button>
+      </div>
+      <input id="commands-search" class="filter-ctrl" type="search" placeholder="Filter shell commands, projects, or agents…" style="margin-left:auto;min-width:200px;padding:4px 8px;font-size:12px" />
+    </div>
+    <div class="modal-body" id="commands-body"></div>
+  </div>
+</div>
+
 {embedded}
 <script>
 const AGENT_COLORS = {{
@@ -954,6 +977,48 @@ function demoApi(path) {{
       }})));
     }}
     return cat ? list.filter(p => p.category === cat) : list;
+  }}
+  if (u.pathname === '/api/commands') {{
+    const status = (u.searchParams.get('status') || '').toLowerCase();
+    const q = (u.searchParams.get('q') || '').trim().toLowerCase();
+    let base = DEMO.commands || {{ total_executions: 0, unique_commands: 0, failed_executions: 0, commands: [] }};
+    if (DEMO._dirty) {{
+      const grouped = new Map();
+      let totalRuns = 0, failedRuns = 0;
+      for (const s of DEMO.sessions) {{
+        for (const t of (s.turns || [])) {{
+          for (const tc of (t.tool_calls || [])) {{
+            const cmd = String(tc.command || (tc.kind === 'shell' ? tc.arguments_preview : '') || '').replace(/\\s+/g, ' ').trim();
+            if (!cmd) continue;
+            totalRuns += 1;
+            const isErr = Boolean(tc.is_error);
+            if (isErr) failedRuns += 1;
+            let slot = grouped.get(cmd);
+            if (!slot) {{
+              slot = {{ command: cmd.slice(0, 360), runs: 0, ok_runs: 0, error_runs: 0, agents: new Set(), projects: new Set(), last_seen: t.timestamp || s.updated_at || '', last_session_id: s.id, last_turn_index: t.index, last_error_preview: '' }};
+              grouped.set(cmd, slot);
+            }}
+            slot.runs += 1;
+            if (isErr) {{ slot.error_runs += 1; if (!slot.last_error_preview && tc.output_preview) slot.last_error_preview = String(tc.output_preview).slice(0, 160); }}
+            else slot.ok_runs += 1;
+            slot.agents.add(s.agent);
+            if (s.project) slot.projects.add(s.project);
+          }}
+        }}
+      }}
+      const built = Array.from(grouped.values()).map(v => ({{
+        ...v,
+        success_rate: v.runs ? v.ok_runs / v.runs : 0,
+        agents: Array.from(v.agents).sort(),
+        projects: Array.from(v.projects).sort(),
+      }})).sort((a, b) => b.runs - a.runs);
+      base = {{ total_executions: totalRuns, unique_commands: built.length, failed_executions: failedRuns, commands: built }};
+    }}
+    let list = (base.commands || []).slice();
+    if (status === 'failed') list = list.filter(c => (c.error_runs || 0) > 0);
+    if (status === 'succeeded') list = list.filter(c => (c.ok_runs || 0) > 0);
+    if (q) list = list.filter(c => `${{c.command}} ${{(c.projects||[]).join(' ')}} ${{(c.agents||[]).join(' ')}}`.toLowerCase().includes(q));
+    return {{ ...base, unique_commands: list.length, commands: list }};
   }}
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
@@ -1799,6 +1864,11 @@ async function applyHashRoute() {{
     await openPromptsModal();
     return true;
   }}
+  if (raw === 'commands') {{
+    if (state.sessions.length && !state.selectedId) await selectSession(state.sessions[0].id);
+    await openCommandsModal();
+    return true;
+  }}
   const params = new URLSearchParams(raw);
   const sid = params.get('session');
   if (sid && state.sessions.some(s => s.id === sid)) {{
@@ -2429,6 +2499,7 @@ function buildCommandItems() {{
   const actions = [
     {{ cat: 'Action', label: 'Open Analytics, Budget Guardrail & Secret Audit', kbd: '', run: () => renderAnalytics() }},
     {{ cat: 'Action', label: 'Open Cross-Agent Prompt Library', kbd: '', run: () => openPromptsModal() }},
+    {{ cat: 'Action', label: 'Open Cross-Agent Shell Command History', kbd: '', run: () => openCommandsModal() }},
     {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
     {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},
     {{ cat: 'Action', label: 'Distill Project Memory → AGENTS.md', kbd: 'd', run: () => openDistillModal() }},
@@ -2555,6 +2626,73 @@ document.querySelectorAll('#prompts-cats .chip').forEach(btn => btn.addEventList
   promptsCat = btn.dataset.pcat;
   document.querySelectorAll('#prompts-cats .chip').forEach(c => c.classList.toggle('active', c === btn));
   renderPromptsList();
+}}));
+
+let commandsCache = {{ total_executions: 0, unique_commands: 0, failed_executions: 0, commands: [] }};
+let commandsStatus = '';
+
+async function openCommandsModal() {{
+  document.getElementById('commands-modal').classList.add('open');
+  commandsStatus = '';
+  document.querySelectorAll('#commands-status .chip').forEach(c => c.classList.toggle('active', c.dataset.cstat === ''));
+  document.getElementById('commands-search').value = '';
+  commandsCache = await apiGet('/api/commands?limit=80');
+  renderCommandsList();
+}}
+
+function renderCommandsList() {{
+  const box = document.getElementById('commands-body');
+  const sum = document.getElementById('commands-summary');
+  const q = (document.getElementById('commands-search').value || '').trim().toLowerCase();
+  const all = (commandsCache && commandsCache.commands) || [];
+  const filtered = all.filter(c => {{
+    if (commandsStatus === 'failed' && !(c.error_runs > 0)) return false;
+    if (commandsStatus === 'succeeded' && !(c.ok_runs > 0)) return false;
+    if (q && !`${{c.command}} ${{(c.projects||[]).join(' ')}} ${{(c.agents||[]).join(' ')}}`.toLowerCase().includes(q)) return false;
+    return true;
+  }});
+  if (sum) sum.textContent = `${{filtered.length}} unique · ${{commandsCache.total_executions || 0}} runs · ${{commandsCache.failed_executions || 0}} err`;
+  if (!filtered.length) {{
+    box.innerHTML = '<div class="empty" style="padding:28px">No matching shell commands found.</div>';
+    return;
+  }}
+  box.innerHTML = filtered.map((c, idx) => {{
+    const rate = Math.round((c.success_rate || 0) * 100);
+    const rateCol = c.error_runs > 0 ? (c.ok_runs > 0 ? 'var(--warn)' : 'var(--err)') : 'var(--ok)';
+    const agBadges = (c.agents || []).slice(0, 3).map(ag => `<span class="agent-tag" style="background:${{agentColor(ag)}}">${{esc(ag)}}</span>`).join('');
+    const errLine = c.last_error_preview ? `<div style="margin-top:6px;font-family:var(--mono);font-size:11px;color:var(--err);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Last error: ${{esc(c.last_error_preview)}}</div>` : '';
+    return `
+      <div class="blame-card" style="margin-bottom:10px">
+        <div class="blame-card-head">
+          ${{agBadges}}
+          <span class="tc-kind" style="color:${{rateCol}}">×${{c.runs}} · ${{rate}}% ok${{c.error_runs ? ` · ${{c.error_runs}} err` : ''}}</span>
+          <span class="s-proj" style="flex:1">${{esc((c.projects || []).slice(0, 2).join(', '))}}</span>
+          <button type="button" class="btn primary" data-copy-cmd="${{idx}}">Copy Command</button>
+          <button type="button" class="btn" data-open-cmd-sess="${{esc(c.last_session_id)}}" data-open-cmd-turn="${{c.last_turn_index}}">Open Turn</button>
+        </div>
+        <pre style="margin:8px 0 0;padding:10px;border-radius:7px;background:var(--bg);border:1px solid var(--border);font-size:12px;max-height:140px;overflow:auto">${{esc(c.command)}}</pre>
+        ${{errLine}}
+      </div>`;
+  }}).join('');
+  box.querySelectorAll('[data-copy-cmd]').forEach(btn => btn.addEventListener('click', async () => {{
+    const item = filtered[Number(btn.dataset.copyCmd)];
+    if (!item) return;
+    await navigator.clipboard.writeText(item.command);
+    btn.textContent = 'Copied ✓';
+    setTimeout(() => btn.textContent = 'Copy Command', 1400);
+  }}));
+  box.querySelectorAll('[data-open-cmd-sess]').forEach(btn => btn.addEventListener('click', () => {{
+    document.getElementById('commands-modal').classList.remove('open');
+    selectSession(btn.dataset.openCmdSess, Number(btn.dataset.openCmdTurn));
+  }}));
+}}
+
+document.getElementById('btn-commands').addEventListener('click', openCommandsModal);
+document.getElementById('commands-search').addEventListener('input', renderCommandsList);
+document.querySelectorAll('#commands-status .chip').forEach(btn => btn.addEventListener('click', () => {{
+  commandsStatus = btn.dataset.cstat;
+  document.querySelectorAll('#commands-status .chip').forEach(c => c.classList.toggle('active', c === btn));
+  renderCommandsList();
 }}));
 document.getElementById('cmd-input').addEventListener('input', () => {{ cmdActiveIdx = 0; renderCommandPalette(); }});
 document.getElementById('cmd-input').addEventListener('keydown', e => {{

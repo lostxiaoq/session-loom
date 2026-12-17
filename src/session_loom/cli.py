@@ -13,6 +13,7 @@ from .analytics import compute_analytics, compute_waste_leaderboard
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
 from .audit import audit_secrets, format_audit_text
 from .card import generate_card_svg
+from .commands import extract_commands, format_commands_markdown
 from .compare import compare_sessions, format_comparison_markdown
 from .completion import generate_completion
 from .diagnostics import diagnose_session
@@ -394,6 +395,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp_pr.add_argument("--limit", type=int, default=20)
     sp_pr.add_argument("-o", "--output", type=Path, default=None, help="Write Markdown prompt library to a file.")
     sp_pr.add_argument("--json", action="store_true")
+
+    # commands (cross-agent shell command explorer)
+    sp_cmds = sub.add_parser(
+        "commands",
+        aliases=["cmd", "history"],
+        help="Search, deduplicate & audit auto-redacted shell commands executed across all 16 coding agents.",
+    )
+    sp_cmds.add_argument("query", nargs="?", default=None, help="Optional substring filter on command, project, or agent.")
+    sp_cmds.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_cmds.add_argument("--project", default=None)
+    sp_cmds.add_argument("--since", default=None, help="Filter sessions updated since date or window (e.g. 30d).")
+    sp_cmds.add_argument("--failed", action="store_true", help="Show only commands with at least one failed run.")
+    sp_cmds.add_argument("--succeeded", action="store_true", help="Show only commands with at least one successful run.")
+    sp_cmds.add_argument("--limit", type=int, default=30)
+    sp_cmds.add_argument("-o", "--output", type=Path, default=None, help="Write Markdown command history to a file.")
+    sp_cmds.add_argument("--json", action="store_true")
 
     # audit (local transcript secret-leak scanner)
     sp_aud = sub.add_parser(
@@ -1112,6 +1129,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Wrote {len(items)} prompt(s) to {args.output}")
             else:
                 print(md)
+            return 0
+
+        if args.command in ("commands", "cmd", "history"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            status_filter = "failed" if args.failed else ("succeeded" if args.succeeded else None)
+            rep = extract_commands(
+                store,
+                query=args.query,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                status=status_filter,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+                return 0
+            if args.output:
+                md = format_commands_markdown(rep)
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(md, encoding="utf-8")
+                print(f"Wrote {len(rep['commands'])} command(s) to {args.output}")
+                return 0
+            print(
+                f"Shell Commands: {rep['unique_commands']} unique  "
+                f"({rep['total_executions']} runs · {rep['failed_executions']} failed)"
+            )
+            if not rep["commands"]:
+                print("No matching shell commands found.")
+                return 0
+            for item in rep["commands"]:
+                rate = int(round(float(item["success_rate"]) * 100))
+                ags = ",".join(item["agents"][:3])
+                projs = ",".join(item["projects"][:2])
+                print(
+                    f"  ×{item['runs']:<3d} [{rate:>3d}% ok · {item['error_runs']} err] "
+                    f"({ags} · {projs})  {item['command']}"
+                )
             return 0
 
         if args.command == "audit":

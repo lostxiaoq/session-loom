@@ -116,6 +116,10 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom prompt
 
 # 20. Audit all 16 agents' local transcripts for plaintext API keys & leaked secrets (masked output only)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom audit
+
+# 21. Search, deduplicate & audit shell commands executed across all 16 agents (--failed / --succeeded / -o)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom commands pytest
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom commands --failed --since 7d
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):

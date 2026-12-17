@@ -9,6 +9,7 @@ from typing import Any, TextIO
 from . import __version__
 from .analytics import compute_analytics, compute_waste_leaderboard
 from .audit import audit_secrets
+from .commands import extract_commands
 from .compare import compare_sessions
 from .diagnostics import diagnose_session
 from .digest import build_digest, format_digest
@@ -244,6 +245,25 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "agent": {"type": "string", "description": "Optional agent filter."},
                 "project": {"type": "string", "description": "Optional project name substring filter."},
                 "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
+            },
+        },
+    },
+    {
+        "name": "search_agent_commands",
+        "description": "Search and deduplicate auto-redacted shell commands executed across all 16 coding agents (with run counts, success rates, and latest failing output preview). Ideal for finding verified build/test/deploy commands that worked before.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Optional substring filter on command, project, or agent."},
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "status": {
+                    "type": "string",
+                    "enum": ["all", "succeeded", "failed"],
+                    "description": "Filter by execution outcome.",
+                },
                 "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
             },
         },
@@ -525,6 +545,18 @@ class McpServer:
                 agent=args.get("agent") or None,
                 project=args.get("project") or None,
                 since=args.get("since") or None,
+                limit=int(args.get("limit") or 25),
+            )
+            return json.dumps(rep, indent=2, ensure_ascii=False)
+
+        if name == "search_agent_commands":
+            rep = extract_commands(
+                self.store,
+                query=args.get("query") or None,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+                status=args.get("status") or None,
                 limit=int(args.get("limit") or 25),
             )
             return json.dumps(rep, indent=2, ensure_ascii=False)

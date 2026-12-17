@@ -930,3 +930,122 @@ def test_cache_savings_and_model_spend_breakdown(tmp_path: Path) -> None:
         assert card_data["cache_savings_usd"] == 13.72
         svg = render_card_svg(card_data, theme="dark")
         assert "saved ~$13.72 vs uncached" in svg
+
+
+def test_cross_agent_shell_commands_dedup_redaction_and_mcp(tmp_path: Path) -> None:
+    from session_loom.commands import extract_commands, format_commands_markdown
+    from session_loom.mcp_server import McpServer
+    from session_loom.models import Session, ToolCall, Turn
+    from session_loom.parsers.common import finalize_session
+
+    with SessionStore(tmp_path / "cmds.db") as store:
+        s1 = finalize_session(
+            Session(
+                id="claude:cmd-1",
+                agent="claude",
+                source_path="/tmp/c1.jsonl",
+                project="api",
+                updated_at="2026-12-16T10:00:00Z",
+                turns=[
+                    Turn(
+                        index=0,
+                        role="assistant",
+                        timestamp="2026-12-16T10:00:10Z",
+                        text="Running tests",
+                        tool_calls=[
+                            ToolCall(
+                                name="Bash",
+                                kind="shell",
+                                command="pytest  tests/test_auth.py -q",
+                                output_preview="FAILED test_token",
+                                is_error=True,
+                            ),
+                            ToolCall(
+                                name="Bash",
+                                kind="shell",
+                                command="curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.SuperSecretToken987654321' https://api.example.com/health",
+                                output_preview="200 OK",
+                                is_error=False,
+                            ),
+                        ],
+                    )
+                ],
+            )
+        )
+        s2 = finalize_session(
+            Session(
+                id="codex:cmd-2",
+                agent="codex",
+                source_path="/tmp/c2.jsonl",
+                project="api",
+                updated_at="2026-12-16T11:00:00Z",
+                turns=[
+                    Turn(
+                        index=0,
+                        role="assistant",
+                        timestamp="2026-12-16T11:00:10Z",
+                        text="Re-running tests after fix",
+                        tool_calls=[
+                            ToolCall(
+                                name="exec_command",
+                                kind="shell",
+                                command="pytest tests/test_auth.py -q",
+                                output_preview="12 passed",
+                                is_error=False,
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+        store.upsert_session(s1)
+        store.upsert_session(s2)
+        store._conn.commit()
+
+        rep = extract_commands(store)
+        assert rep["total_executions"] == 3
+        assert rep["unique_commands"] == 2
+        assert rep["failed_executions"] == 1
+        # Most frequently executed command comes first and merges whitespace variants across agents
+        top = rep["commands"][0]
+        assert top["command"] == "pytest tests/test_auth.py -q"
+        assert top["runs"] == 2
+        assert top["ok_runs"] == 1
+        assert top["error_runs"] == 1
+        assert top["agents"] == ["claude", "codex"]
+        assert "FAILED test_token" in top["last_error_preview"]
+
+        # Secret inside curl command MUST be redacted
+        curl_row = [c for c in rep["commands"] if "curl" in c["command"]][0]
+        assert "SuperSecretToken987654321" not in curl_row["command"]
+        assert "[REDACTED:BEARER_TOKEN]" in curl_row["command"]
+
+        # Failed-only filter
+        failed_rep = extract_commands(store, status="failed")
+        assert len(failed_rep["commands"]) == 1
+        assert failed_rep["commands"][0]["command"] == "pytest tests/test_auth.py -q"
+
+        # Markdown formatting
+        md = format_commands_markdown(rep)
+        assert "# Cross-Agent Shell Command History" in md
+        assert "SuperSecretToken987654321" not in md
+
+        # 16th MCP tool search_agent_commands
+        srv = McpServer(store, auto_sync=False)
+        tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert tools_resp is not None
+        tool_names = [t["name"] for t in tools_resp["result"]["tools"]]
+        assert "search_agent_commands" in tool_names
+
+        call_resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "search_agent_commands", "arguments": {"query": "pytest", "status": "failed"}},
+            }
+        )
+        assert call_resp is not None
+        payload = json.loads(call_resp["result"]["content"][0]["text"])
+        assert payload["unique_commands"] == 1
+        assert payload["commands"][0]["runs"] == 2

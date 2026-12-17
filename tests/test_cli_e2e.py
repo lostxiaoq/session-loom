@@ -213,6 +213,17 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert aud_js["total_findings"] >= 1
     assert aud_js["findings"][0]["kind"] == "ANTHROPIC_KEY"
 
+    # commands (cross-agent shell command explorer + aliases)
+    assert main([*base, "commands", "--json"]) == 0
+    cmd_rep = json.loads(capsys.readouterr().out)
+    assert cmd_rep["total_executions"] >= 2
+    assert cmd_rep["unique_commands"] >= 1
+    assert any("pytest" in c["command"] for c in cmd_rep["commands"])
+    cmd_md_path = tmp_path / "commands.md"
+    assert main([*base, "cmd", "--failed", "-o", str(cmd_md_path)]) == 0
+    capsys.readouterr()
+    assert "# Cross-Agent Shell Command History" in cmd_md_path.read_text(encoding="utf-8")
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
@@ -223,4 +234,5 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
         assert "top" in comp_out
         assert "hook" in comp_out
         assert "prompts" in comp_out
+        assert "commands" in comp_out
         assert "audit" in comp_out
