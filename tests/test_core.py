@@ -913,6 +913,9 @@ def test_cache_savings_and_model_spend_breakdown(tmp_path: Path) -> None:
         stats = compute_analytics(store)
         # Opus saved $13.50; gpt-5-codex matches "gpt-5" ($1.25 - $0.125 = $1.125/M * 0.2M = $0.225)
         assert stats["cache_savings_usd"] == 13.725
+        assert stats["active_days"] == 1
+        assert stats["longest_streak_days"] == 1
+        assert len(stats["heatmap_days"]) == 1
         by_model = {m["model"]: m for m in stats["by_model"]}
         assert by_model["claude-opus-4-6"]["cache_savings_usd"] == 13.5
         assert by_model["gpt-5-codex"]["cache_savings_usd"] == 0.225

@@ -23,6 +23,7 @@ from .doctor import run_doctor
 from .exporter import export_json, export_markdown, export_standalone_html, redact_session_payload
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
+from .pricing import estimate_cache_savings_usd
 from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
@@ -262,6 +263,7 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
 
                 if len(parts) == 1:
                     payload, _ = redact_session_payload(sess, redact=True)
+                    payload["cache_savings_usd"] = round(estimate_cache_savings_usd(sess.model, sess.usage), 4)
                     payload["diagnostics"] = diagnose_session(sess)
                     ann = store.get_annotation(sess.id)
                     payload["pinned"] = ann["pinned"]

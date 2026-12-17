@@ -956,6 +956,20 @@ function demoApi(path) {{
       by_project: Object.values(byPr).sort((a, b) => b.sessions - a.sessions),
       by_model: Object.values(byMdl).sort((a, b) => (b.estimated_cost_usd - a.estimated_cost_usd) || (b.sessions - a.sessions)).slice(0, 12),
       by_day: Object.values(byDay).sort((a, b) => a.day.localeCompare(b.day)).slice(-30),
+      heatmap_days: Object.values(byDay).sort((a, b) => a.day.localeCompare(b.day)).slice(-140),
+      active_days: Object.keys(byDay).length,
+      longest_streak_days: (() => {{
+        const ds = Object.keys(byDay).sort();
+        let best = 0, cur = 0, prev = null;
+        for (const d of ds) {{
+          const ms = Date.parse(d + 'T00:00:00Z');
+          if (!Number.isFinite(ms)) continue;
+          cur = (prev !== null && Math.round((ms - prev) / 86400000) === 1) ? cur + 1 : 1;
+          if (cur > best) best = cur;
+          prev = ms;
+        }}
+        return best;
+      }})(),
       top_edited_files: Object.entries(files).map(([file, sessions]) => ({{ file, sessions }})).sort((a, b) => b.sessions - a.sessions),
     }};
   }}
@@ -1411,6 +1425,7 @@ function renderSessionDetail() {{
           <button class="btn" id="btn-copy-resume" title="Copy native resume or teleport command (r)">Resume (r)</button>
           <button class="btn" id="btn-export-html">Export HTML (e)</button>
           <button class="btn" id="btn-export-md">Export .md</button>
+          <button class="btn" id="btn-export-json">Export .json</button>
         </div>
       </div>
       <div class="kpi-grid">
@@ -1419,6 +1434,7 @@ function renderSessionDetail() {{
         <div class="kpi"><div class="k">Total Tokens</div><div class="v">${{fmtTok(s.usage.total_tokens)}}</div></div>
         <div class="kpi"><div class="k">Cache Hit</div><div class="v">${{Math.round((s.usage.cache_hit_ratio||0)*100)}}%</div></div>
         <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${{(s.estimated_cost_usd||0).toFixed(3)}}</div></div>
+        <div class="kpi"><div class="k">Cache Saved</div><div class="v" style="color:var(--ok)">$${{(s.cache_savings_usd||0).toFixed(3)}}</div></div>
         ${{s.diagnostics ? `<div class="kpi"><div class="k">Efficiency</div><div class="v" style="color:${{s.diagnostics.grade==='A'?'var(--ok)':s.diagnostics.grade==='B'?'var(--accent)':'var(--warn)'}}">${{esc(s.diagnostics.grade)}} · ${{s.diagnostics.score}}</div></div>` : ''}}
       </div>
       ${{s.diagnostics && s.diagnostics.findings && s.diagnostics.findings.length ? `<div class="chart-card" style="border-color:rgba(245,158,11,0.45)"><div class="chart-head"><span style="color:var(--warn);font-weight:700">Friction Radar (${{s.diagnostics.findings.length}} finding${{s.diagnostics.findings.length>1?'s':''}})</span><span>Grade ${{esc(s.diagnostics.grade)}} (${{s.diagnostics.score}}/100)</span></div>${{s.diagnostics.findings.map(f => `<div style="font-size:12px;margin-top:4px"><strong style="color:${{f.severity==='high'?'var(--err)':'var(--warn)'}}">${{esc(f.title)}}</strong> — <span style="color:var(--text-2)">${{esc(f.detail)}}</span></div>`).join('')}}</div>` : ''}}
@@ -1436,7 +1452,8 @@ function renderSessionDetail() {{
         <button class="tab-btn ${{state.turnFilter==='user'?'active':''}}" data-tf="user">User Prompts</button>
         <button class="tab-btn ${{state.turnFilter==='tools'?'active':''}}" data-tf="tools">With Tools</button>
         <button class="tab-btn ${{state.turnFilter==='errors'?'active':''}}" data-tf="errors">Errors (${{s.error_count}})</button>
-        <input id="turn-find-input" class="filter-ctrl" type="search" placeholder="Find in turns…" value="${{esc(state.turnQuery)}}" style="margin-left:auto;min-width:155px;padding:4px 8px;font-size:12px" />
+        <button type="button" class="btn" id="btn-toggle-details" style="margin-left:auto;padding:4px 9px;font-size:11.5px" title="Expand or collapse all thinking and tool call details in this session">Expand Details</button>
+        <input id="turn-find-input" class="filter-ctrl" type="search" placeholder="Find in turns…" value="${{esc(state.turnQuery)}}" style="min-width:155px;padding:4px 8px;font-size:12px" />
       </div>
     </div>
     <div id="turns-container">${{turnsHtml || '<div class="empty">No turns match this filter.</div>'}}</div>
@@ -1521,11 +1538,81 @@ function renderSessionDetail() {{
   document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
   document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
   document.getElementById('btn-export-md').addEventListener('click', downloadMarkdown);
+  document.getElementById('btn-export-json').addEventListener('click', downloadJson);
+  const toggleDetBtn = document.getElementById('btn-toggle-details');
+  if (toggleDetBtn) {{
+    let expandedAll = false;
+    toggleDetBtn.addEventListener('click', () => {{
+      expandedAll = !expandedAll;
+      turnsBox.querySelectorAll('details').forEach(d => {{ d.open = expandedAll; }});
+      toggleDetBtn.textContent = expandedAll ? 'Collapse Details' : 'Expand Details';
+    }});
+  }}
 
   if (state.highlightTurn !== null) {{
     const target = document.getElementById('turn-' + state.highlightTurn);
     if (target) target.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
   }}
+}}
+
+function renderActivityHeatmap(days, activeDays, longestStreak) {{
+  const map = new Map();
+  let maxSess = 1;
+  let latestDay = '';
+  for (const d of (days || [])) {{
+    if (!d || !d.day) continue;
+    map.set(d.day, d);
+    if ((d.sessions || 0) > maxSess) maxSess = d.sessions;
+    if (d.day > latestDay) latestDay = d.day;
+  }}
+  const anchor = latestDay ? new Date(latestDay + 'T00:00:00Z') : new Date();
+  const dow = (anchor.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+  const endSun = new Date(anchor.getTime() + (6 - dow) * 86400000);
+  const weeks = 20;
+  const startMon = new Date(endSun.getTime() - (weeks * 7 - 1) * 86400000);
+  const isLight = document.documentElement.dataset.theme === 'light';
+  const palette = isLight
+    ? ['#ebe6dd', '#bbf7d0', '#4ade80', '#16a34a', '#15803d']
+    : ['#1c232e', '#163d2d', '#1f6f4a', '#2ea068', '#56d38c'];
+  const cell = 13, gap = 3, ox = 24, oy = 6;
+  const svgW = ox + weeks * (cell + gap) + 6;
+  const svgH = oy + 7 * (cell + gap) + 6;
+  const rects = [];
+  for (let w = 0; w < weeks; w++) {{
+    for (let d = 0; d < 7; d++) {{
+      const cur = new Date(startMon.getTime() + (w * 7 + d) * 86400000);
+      const iso = cur.toISOString().slice(0, 10);
+      const rec = map.get(iso);
+      const cnt = rec ? (rec.sessions || 0) : 0;
+      let lvl = 0;
+      if (cnt > 0) {{
+        const ratio = cnt / maxSess;
+        lvl = maxSess <= 1 ? 3 : (ratio <= 0.25 ? 1 : (ratio <= 0.5 ? 2 : (ratio <= 0.75 ? 3 : 4)));
+      }}
+      const x = ox + w * (cell + gap);
+      const y = oy + d * (cell + gap);
+      const tip = rec
+        ? `${{iso}}: ${{cnt}} session(s) · ${{fmtTok(rec.total_tokens || 0)}} tok · $${{(rec.estimated_cost_usd || 0).toFixed(2)}}`
+        : `${{iso}}: 0 sessions`;
+      const cls = cnt > 0 ? ' style="cursor:pointer"' : '';
+      const attr = cnt > 0 ? ` data-hm-day="${{iso}}"` : '';
+      rects.push(`<rect x="${{x}}" y="${{y}}" width="${{cell}}" height="${{cell}}" rx="2.5" fill="${{palette[lvl]}}"${{attr}}${{cls}}><title>${{esc(tip)}}</title></rect>`);
+    }}
+  }}
+  const dayLbls = [[0, 'M'], [2, 'W'], [4, 'F']].map(([r, l]) =>
+    `<text x="${{ox - 6}}" y="${{oy + r * (cell + gap) + 10}}" text-anchor="end" fill="var(--muted)" font-size="9.5" font-family="var(--mono)">${{l}}</text>`
+  ).join('');
+  return `
+    <div class="card" id="heatmap-card" style="margin-bottom:14px">
+      <div class="chart-head" style="margin-bottom:8px">
+        <span style="font-weight:700;color:var(--text)">20-Week Multi-Agent Activity Heatmap (Click Any Active Day)</span>
+        <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted)">${{activeDays || 0}} active day${{(activeDays || 0) === 1 ? '' : 's'}} · ${{longestStreak || 0}}d longest streak</span>
+      </div>
+      <svg style="display:block;width:100%;max-width:680px;height:auto" viewBox="0 0 ${{svgW}} ${{svgH}}" role="img" aria-label="20-week activity heatmap">
+        ${{dayLbls}}
+        ${{rects.join('')}}
+      </svg>
+    </div>`;
 }}
 
 function renderDailyTrend(days) {{
@@ -1647,6 +1734,7 @@ async function renderAnalytics() {{
         <div id="budget-summary-line" style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
       </div>
     </div>
+    ${{renderActivityHeatmap(data.heatmap_days || data.by_day || [], data.active_days || (data.by_day || []).length, data.longest_streak_days || 0)}}
     ${{renderDailyTrend(data.by_day || [])}}
     <div class="analytics-grid">
       <div class="card">
@@ -1743,6 +1831,11 @@ async function renderAnalytics() {{
   }}));
   const csvBtn = document.getElementById('btn-export-csv');
   if (csvBtn) csvBtn.addEventListener('click', downloadAnalyticsCsv);
+  pane.querySelectorAll('[data-hm-day]').forEach(el => el.addEventListener('click', async () => {{
+    const day = el.dataset.hmDay;
+    const match = state.sessions.find(s => String(s.updated_at || '').startsWith(day));
+    if (match) await selectSession(match.id);
+  }}));
   pane.querySelectorAll('[data-filter-agent]').forEach(el => el.addEventListener('click', async () => {{
     const ag = el.dataset.filterAgent;
     state.agentFilter = ag;

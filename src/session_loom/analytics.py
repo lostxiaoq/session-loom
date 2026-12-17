@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 import json
 from collections import Counter
@@ -155,6 +156,23 @@ def compute_analytics(
     agents_list = sorted(by_agent.values(), key=lambda x: (-x["sessions"], -x["total_tokens"]))
     days_list = sorted(by_day.values(), key=lambda x: x["day"])[-30:]
     heatmap_days = sorted(by_day.values(), key=lambda x: x["day"])[-140:]
+    parsed_days: list[dt.date] = []
+    for d_str in sorted(by_day.keys()):
+        try:
+            parsed_days.append(dt.date.fromisoformat(d_str))
+        except ValueError:
+            continue
+    longest_streak = 0
+    cur_streak = 0
+    prev_d: dt.date | None = None
+    for d_val in parsed_days:
+        if prev_d is not None and (d_val - prev_d).days == 1:
+            cur_streak += 1
+        else:
+            cur_streak = 1
+        if cur_streak > longest_streak:
+            longest_streak = cur_streak
+        prev_d = d_val
 
     return {
         "total_sessions": len(rows),
@@ -164,6 +182,8 @@ def compute_analytics(
         "usage": total_usage.to_dict(),
         "estimated_cost_usd": round(total_cost, 4),
         "cache_savings_usd": round(total_cache_savings, 4),
+        "active_days": len(parsed_days),
+        "longest_streak_days": longest_streak,
         "by_agent": agents_list,
         "by_project": projects_list,
         "by_model": models_list,
