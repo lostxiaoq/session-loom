@@ -27,7 +27,7 @@
 ## Quick Commands
 - `session-loom guard --fix && session-loom archive && session-loom hook install`: Prevent Claude Code 30-day silent deletion, snapshot all sessions to permanent vault, and install a reversible background `post-commit` Git hook.
 - `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with `Cmd+K` Command Palette, live search, project/tag/pinned filters, in-session turn find, rich Markdown, compare diff, analytics & SVG card.
-- `session-loom top --since 7d`: Zero-dependency ANSI terminal spend, token, cache-hit & friction dashboard across all 16 agents (`--watch`, `--json`, `--no-color`).
+- `session-loom top --since 7d [--budget 25]`: Zero-dependency ANSI terminal spend, model breakdown, prompt-cache savings, budget guardrail & friction dashboard across all 16 agents (`--watch`, `--json`, `--no-color`).
 - `session-loom pin <id> --note "..."` & `session-loom tag <id> +incident +redis`: Persistent bookmarks, tags & personal notes that survive re-syncs.
 - `session-loom blame <file>`: List every session across all 16 agents that edited or read a file, with original prompt and outcome.
 - `session-loom pr-notes` (alias `why`): Generate an auto-redacted GitHub PR "AI Engineering Context & Why" section from current `git diff`.

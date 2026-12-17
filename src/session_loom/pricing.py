@@ -25,6 +25,7 @@ _MODEL_PRICING: list[tuple[str, tuple[float, float, float, float]]] = [
     ("gpt-4.1", (2.0, 8.0, 0.5, 2.0)),
     ("gpt-4o-mini", (0.15, 0.6, 0.075, 0.15)),
     ("gpt-4o", (2.5, 10.0, 1.25, 2.5)),
+    ("gemini-4", (1.25, 10.0, 0.31, 1.25)),
     ("gemini-3-flash", (0.3, 2.5, 0.075, 0.3)),
     ("gemini-3", (1.25, 10.0, 0.31, 1.25)),
     ("gemini-2.5-pro", (1.25, 10.0, 0.31, 1.25)),
@@ -41,16 +42,20 @@ _MODEL_PRICING: list[tuple[str, tuple[float, float, float, float]]] = [
 _DEFAULT_PRICING = (2.0, 8.0, 0.25, 2.5)
 
 
+def get_model_rates(model: str) -> tuple[float, float, float, float]:
+    """Return `(input, output, cache_read, cache_write)` USD rates per 1M tokens."""
+    m = (model or "").lower()
+    for needle, rates in _MODEL_PRICING:
+        if needle in m:
+            return rates
+    return _DEFAULT_PRICING
+
+
 def estimate_cost_usd(model: str, usage: TokenUsage) -> float:
     """Estimate API-equivalent USD cost for a model + token usage."""
     if usage.total_tokens <= 0:
         return 0.0
-    m = (model or "").lower()
-    inp_p, out_p, cr_p, cw_p = _DEFAULT_PRICING
-    for needle, rates in _MODEL_PRICING:
-        if needle in m:
-            inp_p, out_p, cr_p, cw_p = rates
-            break
+    inp_p, out_p, cr_p, cw_p = get_model_rates(model)
     cost = (
         (usage.input_tokens / 1_000_000) * inp_p
         + (usage.output_tokens / 1_000_000) * out_p
@@ -58,3 +63,12 @@ def estimate_cost_usd(model: str, usage: TokenUsage) -> float:
         + (usage.cache_write_tokens / 1_000_000) * cw_p
     )
     return round(cost, 6)
+
+
+def estimate_cache_savings_usd(model: str, usage: TokenUsage) -> float:
+    """Estimate USD saved by prompt cache hits vs paying full uncached input rates."""
+    if usage.cache_read_tokens <= 0:
+        return 0.0
+    inp_p, _, cr_p, _ = get_model_rates(model)
+    saved = (usage.cache_read_tokens / 1_000_000) * max(0.0, inp_p - cr_p)
+    return round(saved, 6)

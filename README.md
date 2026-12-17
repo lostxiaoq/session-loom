@@ -27,10 +27,10 @@
 
 4. **Turn past sessions into reusable `AGENTS.md` / `CLAUDE.md` memory**:
    - `session-loom distill --project payment-api` extracts hotspot files, verified build/test commands, recurring failed commands/pitfalls, and an engineering log across all agents — ready to drop into `AGENTS.md`.
-5. **Catch hidden token waste**:
-   - `session-loom diagnose <id>` grades any session (`A`–`D`) and flags command retry loops, file thrashing, error bursts, low prompt-cache hit ratios, and context spikes.
+5. **Track model spend, prompt-cache savings, and hidden token waste**:
+   - `session-loom top --since 7d --budget 25` and `session-loom stats` break down spend by agent and model, quantify exact dollars saved via prompt caching, and enforce budget guardrails; `session-loom diagnose <id>` grades any session (`A`–`D`) and flags retry loops, file thrashing, error bursts, low prompt-cache hit ratios, and context spikes.
 6. **Generate a shareable "AI Coding Footprint" SVG Card**:
-   - `session-loom card -o ai-coding-card.svg` renders a crisp 1200×630 dark/light SVG card with your multi-agent breakdown, prompt-cache hit rate, 20-week activity heatmap, and top projects — ready for GitHub READMEs, X, or team retros (100% local, auto-redacted).
+   - `session-loom card -o ai-coding-card.svg` renders a crisp 1200×630 dark/light SVG card with your multi-agent breakdown, prompt-cache hit rate & dollar savings, 20-week activity heatmap, and top projects — ready for GitHub READMEs, X, or team retros (100% local, auto-redacted).
 
 ![session-loom shareable AI Coding Footprint SVG card](docs/sample-card.svg)
 

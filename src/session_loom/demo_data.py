@@ -16,6 +16,7 @@ from .exporter import redact_session_payload
 from .handoff import generate_handoff
 from .models import Session, TokenUsage, ToolCall, Turn
 from .parsers.common import finalize_session
+from .pricing import estimate_cache_savings_usd
 from .prompts import extract_prompts
 from .store import SessionStore
 from .ui_template import render_app_html
@@ -390,6 +391,7 @@ def generate_demo_html(output_path: Path) -> Path:
     handoffs: dict[str, dict[str, str]] = {}
     for s in samples:
         payload, _ = redact_session_payload(s, redact=True)
+        payload["cache_savings_usd"] = round(estimate_cache_savings_usd(s.model, s.usage), 4)
         payload["diagnostics"] = diagnose_session(s)
         ann = demo_annotations.get(s.id, {})
         payload["pinned"] = bool(ann.get("pinned", False))

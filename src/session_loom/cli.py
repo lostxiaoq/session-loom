@@ -700,11 +700,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
             u = data["usage"]
             print(f"Sessions: {data['total_sessions']}  Turns: {data['total_turns']}  Tools: {data['total_tool_calls']}")
+            saved = float(data.get("cache_savings_usd") or 0.0)
             print(
                 f"Tokens: {_fmt_tokens(u['total_tokens'])} "
                 f"(in {_fmt_tokens(u['input_tokens'])}, out {_fmt_tokens(u['output_tokens'])}, "
                 f"cache-read {_fmt_tokens(u['cache_read_tokens'])}, hit {u['cache_hit_ratio']*100:.1f}%)  "
-                f"Est. API Cost: ${data['estimated_cost_usd']:.2f}"
+                f"Est. API Cost: ${data['estimated_cost_usd']:.2f}  "
+                f"Cache Saved: ${saved:.2f}"
             )
             if data["by_agent"]:
                 print("\nBy Agent:")
@@ -712,6 +714,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(
                         f"  {a['agent']:12s}  {a['sessions']:4d} sessions  "
                         f"{_fmt_tokens(a['total_tokens']):>8s} tok  ${a['estimated_cost_usd']:.2f}"
+                    )
+            if data.get("by_model"):
+                print("\nBy Model:")
+                for m in data["by_model"][:8]:
+                    m_saved = float(m.get("cache_savings_usd") or 0.0)
+                    saved_note = f"  (saved ${m_saved:.2f})" if m_saved >= 0.01 else ""
+                    print(
+                        f"  {m['model'][:26]:26s}  {m['sessions']:4d} sessions  "
+                        f"{_fmt_tokens(m['total_tokens']):>8s} tok  ${m['estimated_cost_usd']:.2f}{saved_note}"
                     )
             if data["by_project"]:
                 print("\nTop Projects:")

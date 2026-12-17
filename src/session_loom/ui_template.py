@@ -401,6 +401,13 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 .analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; margin-top: 14px; }}
 .card {{ background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }}
 .card h3 {{ margin: 0 0 10px; font-size: 12.5px; font-style: normal; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }}
+.model-row {{
+  display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr) auto;
+  align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12px;
+}}
+@media (max-width: 600px) {{
+  .model-row {{ grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) auto; gap: 6px; }}
+}}
 .bar-row {{
   display: grid; grid-template-columns: 112px minmax(0, 1fr) 82px;
   align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px;
@@ -883,26 +890,31 @@ function demoApi(path) {{
     if (!since && !DEMO._dirty) return DEMO.stats;
     const cutoff = demoSinceCutoff(since);
     const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
-    const byAg = {{}}, byPr = {{}}, byDay = {{}}, files = {{}};
-    let turns = 0, tools = 0, cost = 0, inT = 0, outT = 0, crT = 0, cwT = 0, rT = 0;
+    const byAg = {{}}, byPr = {{}}, byMdl = {{}}, byDay = {{}}, files = {{}};
+    let turns = 0, tools = 0, cost = 0, saved = 0, inT = 0, outT = 0, crT = 0, cwT = 0, rT = 0;
     for (const s of rows) {{
       const us = s.usage || {{}};
       turns += s.turn_count || 0;
       tools += s.tool_call_count || 0;
       cost += s.estimated_cost_usd || 0;
+      const sSaved = s.cache_savings_usd || 0;
+      saved += sSaved;
       inT += us.input_tokens || 0;
       outT += us.output_tokens || 0;
       crT += us.cache_read_tokens || 0;
       cwT += us.cache_write_tokens || 0;
       rT += us.reasoning_tokens || 0;
-      const ag = byAg[s.agent] || (byAg[s.agent] = {{ agent: s.agent, sessions: 0, total_tokens: 0, estimated_cost_usd: 0 }});
-      ag.sessions += 1; ag.total_tokens += us.total_tokens || 0; ag.estimated_cost_usd += s.estimated_cost_usd || 0;
+      const ag = byAg[s.agent] || (byAg[s.agent] = {{ agent: s.agent, sessions: 0, total_tokens: 0, estimated_cost_usd: 0, cache_savings_usd: 0 }});
+      ag.sessions += 1; ag.total_tokens += us.total_tokens || 0; ag.estimated_cost_usd += s.estimated_cost_usd || 0; ag.cache_savings_usd += sSaved;
       const pr = byPr[s.project] || (byPr[s.project] = {{ project: s.project, sessions: 0, agents: [], total_tokens: 0, estimated_cost_usd: 0 }});
       pr.sessions += 1; if (!pr.agents.includes(s.agent)) pr.agents.push(s.agent); pr.total_tokens += us.total_tokens || 0; pr.estimated_cost_usd += s.estimated_cost_usd || 0;
+      const mName = s.model || '(unknown)';
+      const ms = byMdl[mName] || (byMdl[mName] = {{ model: mName, sessions: 0, total_tokens: 0, cache_read_tokens: 0, estimated_cost_usd: 0, cache_savings_usd: 0 }});
+      ms.sessions += 1; ms.total_tokens += us.total_tokens || 0; ms.cache_read_tokens += us.cache_read_tokens || 0; ms.estimated_cost_usd += s.estimated_cost_usd || 0; ms.cache_savings_usd += sSaved;
       const day = String(s.updated_at || '').slice(0, 10);
       if (day.length === 10 && day[4] === '-') {{
-        const ds = byDay[day] || (byDay[day] = {{ day, sessions: 0, total_tokens: 0, estimated_cost_usd: 0 }});
-        ds.sessions += 1; ds.total_tokens += us.total_tokens || 0; ds.estimated_cost_usd += s.estimated_cost_usd || 0;
+        const ds = byDay[day] || (byDay[day] = {{ day, sessions: 0, total_tokens: 0, estimated_cost_usd: 0, cache_savings_usd: 0 }});
+        ds.sessions += 1; ds.total_tokens += us.total_tokens || 0; ds.estimated_cost_usd += s.estimated_cost_usd || 0; ds.cache_savings_usd += sSaved;
       }}
       for (const f of (s.files_edited || [])) files[f] = (files[f] || 0) + 1;
     }}
@@ -914,8 +926,10 @@ function demoApi(path) {{
       total_tool_calls: tools,
       usage: {{ total_tokens: tot, cache_hit_ratio: denom ? crT / denom : 0 }},
       estimated_cost_usd: cost,
+      cache_savings_usd: saved,
       by_agent: Object.values(byAg).sort((a, b) => b.sessions - a.sessions),
       by_project: Object.values(byPr).sort((a, b) => b.sessions - a.sessions),
+      by_model: Object.values(byMdl).sort((a, b) => (b.estimated_cost_usd - a.estimated_cost_usd) || (b.sessions - a.sessions)).slice(0, 12),
       by_day: Object.values(byDay).sort((a, b) => a.day.localeCompare(b.day)).slice(-30),
       top_edited_files: Object.entries(files).map(([file, sessions]) => ({{ file, sessions }})).sort((a, b) => b.sessions - a.sessions),
     }};
@@ -1512,6 +1526,9 @@ async function renderAnalytics() {{
   const maxAg = Math.max(1, ...(data.by_agent||[]).map(a => a.sessions));
   const maxPr = Math.max(1, ...(data.by_project||[]).map(p => p.sessions));
   const maxFile = Math.max(1, ...(data.top_edited_files||[]).map(f => f.sessions));
+  const modelsList = (data.by_model || []).filter(m => m.model && m.model !== '(unknown)');
+  const maxModelCost = Math.max(0.0001, ...modelsList.map(m => Number(m.estimated_cost_usd || 0)));
+  const maxModelTok = Math.max(1, ...modelsList.map(m => Number(m.total_tokens || 0)));
 
   const shieldHtml = guard ? `
     <div class="shield-banner ${{guard.at_risk_default_30d ? '' : 'ok'}}">
@@ -1542,6 +1559,7 @@ async function renderAnalytics() {{
         <div class="kpi"><div class="k">Total Tokens</div><div class="v">${{fmtTok(data.usage.total_tokens)}}</div></div>
         <div class="kpi"><div class="k">Cache Hit</div><div class="v">${{Math.round((data.usage.cache_hit_ratio||0)*100)}}%</div></div>
         <div class="kpi"><div class="k">Est. API Cost</div><div class="v">$${{(data.estimated_cost_usd||0).toFixed(2)}}</div></div>
+        <div class="kpi" id="kpi-cache-saved"><div class="k">Cache Saved</div><div class="v" style="color:var(--ok)">$${{(data.cache_savings_usd||0).toFixed(2)}}</div></div>
       </div>
       ${{shieldHtml}}
       <div class="card" id="budget-card" style="margin-top:12px">
@@ -1569,7 +1587,7 @@ async function renderAnalytics() {{
           <div class="bar-row">
             <span><strong style="color:${{agentColor(a.agent)}}">${{esc(a.agent)}}</strong></span>
             <div class="bar-track"><div class="bar-fill" style="width:${{(a.sessions/maxAg*100).toFixed(1)}}%;background:${{agentColor(a.agent)}}"></div></div>
-            <span class="bar-val">${{a.sessions}} · $${{a.estimated_cost_usd.toFixed(1)}}</span>
+            <span class="bar-val">${{a.sessions}} · $${{a.estimated_cost_usd.toFixed(2)}}</span>
           </div>`).join('')}}
       </div>
       <div class="card">
@@ -1599,6 +1617,24 @@ async function renderAnalytics() {{
             <span class="bar-val">$${{(w.estimated_cost_usd||0).toFixed(2)}}</span>
           </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}}
       </div>
+    </div>
+    <div class="card" id="models-card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">Spend &amp; Tokens by Model</h3>
+        <span class="tc-kind" style="color:var(--ok)">${{modelsList.length}} model(s) · saved $${{(data.cache_savings_usd||0).toFixed(2)}} via prompt cache</span>
+      </div>
+      ${{modelsList.length ? modelsList.slice(0, 8).map(m => {{
+        const costVal = Number(m.estimated_cost_usd || 0);
+        const savedVal = Number(m.cache_savings_usd || 0);
+        const pct = costVal > 0 ? (costVal / maxModelCost) * 100 : ((m.total_tokens || 0) / maxModelTok) * 100;
+        const savedTag = savedVal >= 0.005 ? ` · <span style="color:var(--ok)">saved $${{savedVal.toFixed(2)}}</span>` : '';
+        return `
+          <div class="model-row">
+            <span style="font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${{esc(m.model)}}"><strong>${{esc(m.model)}}</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:${{Math.max(2, pct).toFixed(1)}}%;background:var(--accent)"></div></div>
+            <span class="bar-val">${{m.sessions}} sess · ${{fmtTok(m.total_tokens || 0)}} · $${{costVal.toFixed(2)}}${{savedTag}}</span>
+          </div>`;
+      }}).join('') : '<div style="font-size:12px;color:var(--muted)">No model metadata indexed yet.</div>'}}
     </div>
     <div class="card" id="audit-card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
@@ -2277,6 +2313,7 @@ function parseLocalSessionFile(filename, rawText) {{
   const denom = totalUsage.input_tokens + totalUsage.cache_read_tokens + totalUsage.cache_write_tokens;
   totalUsage.cache_hit_ratio = denom ? totalUsage.cache_read_tokens / denom : 0;
   const cost = (totalUsage.input_tokens * 3 + totalUsage.output_tokens * 15 + totalUsage.cache_read_tokens * 0.3 + totalUsage.cache_write_tokens * 3.75) / 1e6;
+  const cacheSavings = (totalUsage.cache_read_tokens * (3 - 0.3)) / 1e6;
   const toolCalls = turns.reduce((a, t) => a + (t.tool_calls || []).length, 0);
   const errCount = turns.reduce((a, t) => a + (t.tool_calls || []).filter(c => c.is_error).length, 0);
   const firstUser = turns.find(t => t.role === 'user' && t.text);
@@ -2291,7 +2328,7 @@ function parseLocalSessionFile(filename, rawText) {{
     id: cleanId, agent, title: title.trim().slice(0, 96), project, cwd: cwd ? '~/…/' + project : '', git_branch: branch,
     model: model || 'local-import', started_at: turns[0].timestamp || updatedAt, updated_at: updatedAt,
     turn_count: turns.length, tool_call_count: toolCalls, error_count: errCount,
-    usage: totalUsage, estimated_cost_usd: Number(cost.toFixed(4)),
+    usage: totalUsage, estimated_cost_usd: Number(cost.toFixed(4)), cache_savings_usd: Number(cacheSavings.toFixed(4)),
     files_edited: [...filesEdited].slice(0, 20), files_read: [...filesRead].slice(0, 20),
     diagnostics: {{ grade, score, findings }}, turns,
   }};

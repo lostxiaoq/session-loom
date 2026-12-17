@@ -856,3 +856,77 @@ def test_secret_audit_filters_code_expressions_and_prompts_skips_compaction_summ
         prompts = extract_prompts(store, limit=10)
         assert len(prompts) == 1
         assert "SQLite FTS5" in prompts[0]["prompt"]
+
+
+def test_cache_savings_and_model_spend_breakdown(tmp_path: Path) -> None:
+    from session_loom.analytics import compute_analytics
+    from session_loom.card import compute_card_data, render_card_svg
+    from session_loom.models import Session, TokenUsage, Turn
+    from session_loom.parsers.common import finalize_session
+    from session_loom.pricing import estimate_cache_savings_usd
+    from session_loom.top import build_top_snapshot, render_top_dashboard
+
+    # Exact pricing math: Claude Opus input=$15/M, cache_read=$1.5/M -> 1M cache reads saves $13.50
+    opus_usage = TokenUsage(input_tokens=100_000, output_tokens=10_000, cache_read_tokens=1_000_000)
+    assert estimate_cache_savings_usd("claude-opus-4-6", opus_usage) == 13.5
+    assert estimate_cache_savings_usd("claude-opus-4-6", TokenUsage(input_tokens=50_000)) == 0.0
+
+    # Sonnet: input=$3/M, cache_read=$0.3/M -> 500k cache reads saves $1.35
+    sonnet_usage = TokenUsage(input_tokens=50_000, output_tokens=5_000, cache_read_tokens=500_000)
+    assert estimate_cache_savings_usd("claude-sonnet-4-5", sonnet_usage) == 1.35
+
+    with SessionStore(tmp_path / "savings.db") as store:
+        s1 = finalize_session(
+            Session(
+                id="claude:opus-1",
+                agent="claude",
+                source_path="/tmp/o1.jsonl",
+                project="core-api",
+                model="claude-opus-4-6",
+                updated_at="2026-12-16T10:00:00Z",
+                turns=[Turn(index=0, role="assistant", text="done", model="claude-opus-4-6", usage=opus_usage)],
+            )
+        )
+        s2 = finalize_session(
+            Session(
+                id="codex:gpt5-1",
+                agent="codex",
+                source_path="/tmp/g1.jsonl",
+                project="core-api",
+                model="gpt-5-codex",
+                updated_at="2026-12-16T11:00:00Z",
+                turns=[
+                    Turn(
+                        index=0,
+                        role="assistant",
+                        text="done",
+                        model="gpt-5-codex",
+                        usage=TokenUsage(input_tokens=40_000, output_tokens=4_000, cache_read_tokens=200_000),
+                    )
+                ],
+            )
+        )
+        store.upsert_session(s1)
+        store.upsert_session(s2)
+        store._conn.commit()
+
+        stats = compute_analytics(store)
+        # Opus saved $13.50; gpt-5-codex matches "gpt-5" ($1.25 - $0.125 = $1.125/M * 0.2M = $0.225)
+        assert stats["cache_savings_usd"] == 13.725
+        by_model = {m["model"]: m for m in stats["by_model"]}
+        assert by_model["claude-opus-4-6"]["cache_savings_usd"] == 13.5
+        assert by_model["gpt-5-codex"]["cache_savings_usd"] == 0.225
+
+        # Top dashboard includes Cache Saved & By Model
+        snap = build_top_snapshot(store)
+        rendered = render_top_dashboard(snap, color=False)
+        assert "Cache Saved:" in rendered
+        assert "By Model" in rendered
+        assert "claude-opus-4-6" in rendered
+        assert "gpt-5-codex" in rendered
+
+        # Shareable SVG card includes cache savings subtitle (Python banker's rounding: round(13.725, 2) == 13.72)
+        card_data = compute_card_data(store)
+        assert card_data["cache_savings_usd"] == 13.72
+        svg = render_card_svg(card_data, theme="dark")
+        assert "saved ~$13.72 vs uncached" in svg

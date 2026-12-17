@@ -118,6 +118,7 @@ def render_top_dashboard(
     total_tokens = int(usage.get("total_tokens") or 0)
     cache_ratio = float(usage.get("cache_hit_ratio") or 0.0)
     total_cost = float(stats.get("estimated_cost_usd") or 0.0)
+    total_saved = float(stats.get("cache_savings_usd") or 0.0)
     total_errors = int(stats.get("total_errors") or 0)
 
     cache_pct = int(round(cache_ratio * 100))
@@ -129,11 +130,17 @@ def render_top_dashboard(
     scope = f"agent={snapshot['agent']}  window={snapshot['since']}"
     lines.append(f"{c_bold}{c_cyan}session-loom top{c_reset}  {c_dim}({scope}){c_reset}")
     lines.append(f"{c_dim}{rule}{c_reset}")
+    saved_part = (
+        f"  {c_bold}Cache Saved:{c_reset} {c_green}{_fmt_cost(total_saved)}{c_reset}"
+        if total_saved > 0
+        else ""
+    )
     lines.append(
         f"  {c_bold}Sessions:{c_reset} {total_sessions:<5d} "
         f"{c_bold}Tokens:{c_reset} {_fmt_tokens(total_tokens):<8s} "
         f"{c_bold}Cache Hit:{c_reset} {cache_color}{cache_pct:>3d}%{c_reset}   "
-        f"{c_bold}Est. Spend:{c_reset} {c_green}{_fmt_cost(total_cost)}{c_reset}   "
+        f"{c_bold}Est. Spend:{c_reset} {c_green}{_fmt_cost(total_cost)}{c_reset}"
+        f"{saved_part}   "
         f"{c_dim}★{snapshot['pinned_count']} pinned · {snapshot['tag_count']} tags · {total_errors} err{c_reset}"
     )
 
@@ -171,6 +178,28 @@ def render_top_dashboard(
                 f"  {a['agent']:<12s} {c_blue}{bar}{c_reset} "
                 f"{int(a['sessions']):>4d} sess  {_fmt_tokens(tok):>7s} tok  "
                 f"{c_green}{_fmt_cost(float(a.get('estimated_cost_usd') or 0.0)):>8s}{c_reset}"
+            )
+
+    # 1b. By Model
+    by_model = [
+        m for m in (stats.get("by_model") or []) if str(m.get("model") or "").strip() not in {"", "(unknown)"}
+    ]
+    if by_model:
+        lines.append("")
+        lines.append(f"{c_bold}By Model{c_reset}")
+        peak_m_cost = max(0.0001, *(float(m.get("estimated_cost_usd") or 0.0) for m in by_model))
+        peak_m_tok = max(1, *(int(m.get("total_tokens") or 0) for m in by_model))
+        for m in by_model[:6]:
+            m_cost = float(m.get("estimated_cost_usd") or 0.0)
+            m_tok = int(m.get("total_tokens") or 0)
+            m_saved = float(m.get("cache_savings_usd") or 0.0)
+            ratio = (m_cost / peak_m_cost) if m_cost > 0 else (m_tok / peak_m_tok)
+            bar = _bar(ratio, width=16)
+            saved_str = f"  {c_dim}saved {_fmt_cost(m_saved)}{c_reset}" if m_saved >= 0.001 else ""
+            lines.append(
+                f"  {str(m['model'])[:22]:<22s} {c_cyan}{bar}{c_reset} "
+                f"{int(m['sessions']):>4d} sess  {_fmt_tokens(m_tok):>7s} tok  "
+                f"{c_green}{_fmt_cost(m_cost):>8s}{c_reset}{saved_str}"
             )
 
     # 2. Daily Activity Sparkline

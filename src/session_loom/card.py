@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Any
 
 from .models import TokenUsage
+from .pricing import estimate_cache_savings_usd
 from .redactor import redact_str
 from .store import SessionStore
 
@@ -97,6 +98,7 @@ def compute_card_data(
     total_tools = 0
     total_errors = 0
     total_cost = 0.0
+    total_cache_savings = 0.0
 
     by_agent: Counter[str] = Counter()
     by_project: Counter[str] = Counter()
@@ -113,15 +115,15 @@ def compute_card_data(
         total_tools += int(r["tool_call_count"] or 0)
         total_errors += int(r["error_count"] or 0)
         total_cost += float(r["estimated_cost_usd"] or 0.0)
-        total_usage.add(
-            TokenUsage(
-                input_tokens=int(r["input_tokens"] or 0),
-                output_tokens=int(r["output_tokens"] or 0),
-                cache_read_tokens=int(r["cache_read_tokens"] or 0),
-                cache_write_tokens=int(r["cache_write_tokens"] or 0),
-                reasoning_tokens=int(r["reasoning_tokens"] or 0),
-            )
+        row_usage = TokenUsage(
+            input_tokens=int(r["input_tokens"] or 0),
+            output_tokens=int(r["output_tokens"] or 0),
+            cache_read_tokens=int(r["cache_read_tokens"] or 0),
+            cache_write_tokens=int(r["cache_write_tokens"] or 0),
+            reasoning_tokens=int(r["reasoning_tokens"] or 0),
         )
+        total_usage.add(row_usage)
+        total_cache_savings += estimate_cache_savings_usd(str(r["model"] or ""), row_usage)
         by_agent[str(r["agent"])] += 1
         proj = str(r["project"] or "").strip()
         if proj and proj != "(unknown)":
@@ -154,6 +156,7 @@ def compute_card_data(
         "total_tokens": total_usage.total_tokens,
         "cache_hit_ratio": round(total_usage.cache_hit_ratio, 4),
         "estimated_cost_usd": round(total_cost, 2),
+        "cache_savings_usd": round(total_cache_savings, 2),
         "agents": [{"agent": a, "sessions": c} for a, c in by_agent.most_common()],
         "top_projects": [{"project": p, "sessions": c} for p, c in by_project.most_common(4)],
         "top_files": [{"file": f, "sessions": c} for f, c in file_edits.most_common(4)],
@@ -177,17 +180,19 @@ def render_card_svg(
 
     cache_pct = round(float(data.get("cache_hit_ratio", 0.0)) * 100)
     cost = float(data.get("estimated_cost_usd", 0.0))
+    cache_savings = float(data.get("cache_savings_usd", 0.0))
     err_rate = (
         round((int(data.get("total_errors", 0)) / max(1, int(data.get("total_tool_calls", 0)))) * 100, 1)
         if data.get("total_tool_calls")
         else 0.0
     )
 
+    cache_sub = f"saved ~${cache_savings:,.2f} vs uncached" if cache_savings >= 0.01 else "reused context across turns"
     # KPI tiles (x=40, total width 1120 -> 4 * 268 + 3 * 16 = 1120)
     kpis = [
         ("SESSIONS", _fmt_num(total_sessions), f"{_fmt_num(int(data.get('total_turns', 0)))} turns"),
         ("TOTAL TOKENS", _fmt_num(int(data.get("total_tokens", 0))), f"est. ${cost:,.2f} API eq."),
-        ("PROMPT CACHE HIT", f"{cache_pct}%", "reused context across turns"),
+        ("PROMPT CACHE HIT", f"{cache_pct}%", cache_sub),
         ("TOOL CALLS", _fmt_num(int(data.get("total_tool_calls", 0))), f"{err_rate:.1f}% tool error rate"),
     ]
     kpi_svg: list[str] = []

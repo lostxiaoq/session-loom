@@ -8,6 +8,7 @@ from typing import Any
 
 from .diagnostics import diagnose_session
 from .models import TokenUsage
+from .pricing import estimate_cache_savings_usd
 from .redactor import redact_str
 from .store import SessionStore, _parse_since_cutoff
 
@@ -33,6 +34,7 @@ def compute_analytics(
 
     total_usage = TokenUsage()
     total_cost = 0.0
+    total_cache_savings = 0.0
     total_turns = 0
     total_tools = 0
     total_errors = 0
@@ -51,9 +53,12 @@ def compute_analytics(
             cache_write_tokens=r["cache_write_tokens"],
             reasoning_tokens=r["reasoning_tokens"],
         )
+        mdl = r["model"] or "(unknown)"
         cost = float(r["estimated_cost_usd"] or 0.0)
+        cache_savings = estimate_cache_savings_usd(mdl, u)
         total_usage.add(u)
         total_cost += cost
+        total_cache_savings += cache_savings
         total_turns += int(r["turn_count"])
         total_tools += int(r["tool_call_count"])
         total_errors += int(r["error_count"])
@@ -70,6 +75,7 @@ def compute_analytics(
                 "total_tokens": 0,
                 "cache_read_tokens": 0,
                 "estimated_cost_usd": 0.0,
+                "cache_savings_usd": 0.0,
             },
         )
         ag_slot["sessions"] += 1
@@ -78,6 +84,7 @@ def compute_analytics(
         ag_slot["total_tokens"] += u.total_tokens
         ag_slot["cache_read_tokens"] += u.cache_read_tokens
         ag_slot["estimated_cost_usd"] = round(ag_slot["estimated_cost_usd"] + cost, 4)
+        ag_slot["cache_savings_usd"] = round(ag_slot["cache_savings_usd"] + cache_savings, 4)
 
         # By project
         proj = r["project"] or "(unknown)"
@@ -97,19 +104,22 @@ def compute_analytics(
         p_slot["estimated_cost_usd"] = round(p_slot["estimated_cost_usd"] + cost, 4)
 
         # By model
-        mdl = r["model"] or "(unknown)"
         m_slot = by_model.setdefault(
             mdl,
             {
                 "model": mdl,
                 "sessions": 0,
                 "total_tokens": 0,
+                "cache_read_tokens": 0,
                 "estimated_cost_usd": 0.0,
+                "cache_savings_usd": 0.0,
             },
         )
         m_slot["sessions"] += 1
         m_slot["total_tokens"] += u.total_tokens
+        m_slot["cache_read_tokens"] += u.cache_read_tokens
         m_slot["estimated_cost_usd"] = round(m_slot["estimated_cost_usd"] + cost, 4)
+        m_slot["cache_savings_usd"] = round(m_slot["cache_savings_usd"] + cache_savings, 4)
 
         # By day (YYYY-MM-DD)
         day = (r["updated_at"] or "")[:10]
@@ -121,11 +131,13 @@ def compute_analytics(
                     "sessions": 0,
                     "total_tokens": 0,
                     "estimated_cost_usd": 0.0,
+                    "cache_savings_usd": 0.0,
                 },
             )
             d_slot["sessions"] += 1
             d_slot["total_tokens"] += u.total_tokens
             d_slot["estimated_cost_usd"] = round(d_slot["estimated_cost_usd"] + cost, 4)
+            d_slot["cache_savings_usd"] = round(d_slot["cache_savings_usd"] + cache_savings, 4)
 
         for f in json.loads(r["files_edited_json"] or "[]"):
             if isinstance(f, str) and f:
@@ -148,6 +160,7 @@ def compute_analytics(
         "total_errors": total_errors,
         "usage": total_usage.to_dict(),
         "estimated_cost_usd": round(total_cost, 4),
+        "cache_savings_usd": round(total_cache_savings, 4),
         "by_agent": agents_list,
         "by_project": projects_list,
         "by_model": models_list,
