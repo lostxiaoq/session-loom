@@ -121,6 +121,10 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom audit
 # 21. Search, deduplicate & audit shell commands executed across all 16 agents (--failed / --succeeded / -o)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom commands pytest
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom commands --failed --since 7d
+
+# 22. Audit cross-agent tool & MCP server reliability (call volume, category mix & failure rates)
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --since 30d
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --failed
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):

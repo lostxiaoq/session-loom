@@ -22,6 +22,7 @@ SUBCOMMANDS: tuple[str, ...] = (
     "commands",
     "cmd",
     "history",
+    "tools",
     "pr-notes",
     "why",
     "digest",

@@ -233,6 +233,15 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert "cache_savings_usd" in csv_body
     assert "sk-ant-api03-DemoSecretKey" not in csv_body
 
+    # tools (cross-agent tool & MCP server reliability telemetry)
+    assert main([*base, "tools", "--json"]) == 0
+    tools_rep = json.loads(capsys.readouterr().out)
+    assert tools_rep["total_calls"] >= 4
+    assert len(tools_rep["by_kind"]) >= 2
+    assert main([*base, "tools", "--failed"]) == 0
+    tools_txt = capsys.readouterr().out
+    assert "Tool Calls:" in tools_txt
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0
@@ -244,4 +253,5 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
         assert "hook" in comp_out
         assert "prompts" in comp_out
         assert "commands" in comp_out
+        assert "tools" in comp_out
         assert "audit" in comp_out

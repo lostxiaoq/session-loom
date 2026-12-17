@@ -1,6 +1,6 @@
 # session-loom
 
-> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, local transcript secret-leak audit, cross-agent file blame, shell command history explorer, git-native PR Why notes, AGENTS.md distiller, cross-agent prompt library, daily standup digest, terminal `top` spend & budget dashboard, persistent pinning/tags/notes, shareable SVG card & 16-tool stdio MCP server across 16 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
+> `git blame` tells you *who* changed a line. `session-loom` tells you *why* — permanent local archive, 30-day Claude Code purge shield, local transcript secret-leak audit, cross-agent file blame, shell command history explorer, tool & MCP reliability telemetry, git-native PR Why notes, AGENTS.md distiller, cross-agent prompt library, daily standup digest, terminal `top` spend & budget dashboard, persistent pinning/tags/notes, shareable SVG card & 17-tool stdio MCP server across 16 AI coding agents. Zero runtime dependencies (Python 3.10+ stdlib + SQLite FTS5).
 
 - Repository: https://github.com/lostxiaoq/session-loom
 - Interactive Browser Demo (zero install + 100% client-side local `.jsonl`/`.json` drag-and-drop): https://lostxiaoq.github.io/session-loom/
@@ -42,16 +42,18 @@
 - `session-loom audit [--fail-on-secrets]`: Scan local transcripts across all 16 agents for plaintext API keys & secrets (masked previews only).
 - `session-loom prompts [-o prompts.md]`: Extract & categorize your highest-signal reusable prompts across all 16 agents (auto-redacted, zero LLM cost).
 - `session-loom commands [query] [--failed|--succeeded] [-o cmds.md]`: Search, deduplicate & audit auto-redacted shell commands executed across all 16 coding agents (aliases: `cmd`, `history`).
-- `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 16-tool stdio MCP server.
+- `session-loom tools [--failed] [--since 30d]`: Audit tool call volume, category mix, MCP server rollups & failure rates across all 16 coding agents.
+- `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 17-tool stdio MCP server.
 - `session-loom doctor`: Environment self-diagnostics across all 16 agent paths, index DB, vault & retention shield.
 
-## MCP Server Tools (16)
+## MCP Server Tools (17)
 - `search_sessions(query, agent?, project?, since?, limit?)`
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)`
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)`
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)`
 - `audit_session_secrets(agent?, project?, since?, limit?)`
 - `search_agent_commands(query?, agent?, project?, since?, status?, limit?)`
+- `get_tool_telemetry(agent?, project?, since?, failed_only?, limit?)`
 - `get_waste_leaderboard(agent?, since?, limit?)`
 - `blame_file(file, limit?)`
 - `generate_pr_notes(files?, branch?, project?, collapsible?)`

@@ -27,6 +27,7 @@ from .pricing import estimate_cache_savings_usd
 from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
+from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
 
 
@@ -209,6 +210,24 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         since=since,
                         status=status,
                         limit=min(limit, 200),
+                    )
+                )
+                return
+
+            if path == "/api/tools":
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                failed_only = (qs.get("failed") or ["0"])[0] in ("1", "true", "yes")
+                limit = int((qs.get("limit") or ["30"])[0])
+                self._send_json(
+                    compute_tool_telemetry(
+                        store,
+                        agent=agent,
+                        project=project,
+                        since=since,
+                        failed_only=failed_only,
+                        limit=min(limit, 100),
                     )
                 )
                 return

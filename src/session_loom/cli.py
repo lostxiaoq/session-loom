@@ -36,6 +36,7 @@ from .redactor import redact_str
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
 from .teleport import build_resume_plan, copy_to_clipboard
+from .tools_telemetry import compute_tool_telemetry, format_tool_telemetry_text
 from .top import build_top_snapshot, render_top_dashboard, should_use_color
 from .web import serve_ui
 
@@ -423,6 +424,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp_cmds.add_argument("--limit", type=int, default=30)
     sp_cmds.add_argument("-o", "--output", type=Path, default=None, help="Write Markdown command history to a file.")
     sp_cmds.add_argument("--json", action="store_true")
+
+    # tools (cross-agent tool & MCP server reliability telemetry)
+    sp_tools = sub.add_parser(
+        "tools",
+        help="Show cross-agent tool call volume, category mix, MCP server rollups & failure rates across all 16 agents.",
+    )
+    sp_tools.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_tools.add_argument("--project", default=None)
+    sp_tools.add_argument("--since", default=None, help="Filter sessions updated since date or window (e.g. 30d).")
+    sp_tools.add_argument("--failed", action="store_true", help="Rank only tools with errors (flakiest first).")
+    sp_tools.add_argument("--limit", type=int, default=25)
+    sp_tools.add_argument("--json", action="store_true")
 
     # audit (local transcript secret-leak scanner)
     sp_aud = sub.add_parser(
@@ -1195,6 +1208,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"  ×{item['runs']:<3d} [{rate:>3d}% ok · {item['error_runs']} err] "
                     f"({ags} · {projs})  {item['command']}"
                 )
+            return 0
+
+        if args.command == "tools":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            rep = compute_tool_telemetry(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                failed_only=args.failed,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_tool_telemetry_text(rep))
             return 0
 
         if args.command == "audit":

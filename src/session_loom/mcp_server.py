@@ -19,6 +19,7 @@ from .pr_notes import generate_pr_notes
 from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
+from .tools_telemetry import compute_tool_telemetry
 
 MCP_TOOLS: list[dict[str, Any]] = [
     {
@@ -264,6 +265,20 @@ MCP_TOOLS: list[dict[str, Any]] = [
                     "enum": ["all", "succeeded", "failed"],
                     "description": "Filter by execution outcome.",
                 },
+                "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
+            },
+        },
+    },
+    {
+        "name": "get_tool_telemetry",
+        "description": "Compute cross-agent tool call volume, category mix (read/write/shell/search/web/other), MCP server rollups, and per-tool failure rates across all 16 coding agents.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project name substring filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "failed_only": {"type": "boolean", "default": False, "description": "Return only tools with errors."},
                 "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
             },
         },
@@ -557,6 +572,17 @@ class McpServer:
                 project=args.get("project") or None,
                 since=args.get("since") or None,
                 status=args.get("status") or None,
+                limit=int(args.get("limit") or 25),
+            )
+            return json.dumps(rep, indent=2, ensure_ascii=False)
+
+        if name == "get_tool_telemetry":
+            rep = compute_tool_telemetry(
+                self.store,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+                failed_only=bool(args.get("failed_only")),
                 limit=int(args.get("limit") or 25),
             )
             return json.dumps(rep, indent=2, ensure_ascii=False)

@@ -1036,6 +1036,37 @@ function demoApi(path) {{
     if (q) list = list.filter(c => `${{c.command}} ${{(c.projects||[]).join(' ')}} ${{(c.agents||[]).join(' ')}}`.toLowerCase().includes(q));
     return {{ ...base, unique_commands: list.length, commands: list }};
   }}
+  if (u.pathname === '/api/tools') {{
+    const since = u.searchParams.get('since') || '';
+    if (!since && !DEMO._dirty && DEMO.tools) return DEMO.tools;
+    const cutoff = demoSinceCutoff(since);
+    const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
+    const byKind = {{}}, byTool = {{}};
+    let totalCalls = 0, totalErrors = 0;
+    for (const s of rows) {{
+      for (const t of (s.turns || [])) {{
+        for (const tc of (t.tool_calls || [])) {{
+          const nm = tc.name || 'unknown';
+          const kd = tc.kind || 'other';
+          const err = Boolean(tc.is_error);
+          totalCalls += 1; if (err) totalErrors += 1;
+          const ks = byKind[kd] || (byKind[kd] = {{ kind: kd, calls: 0, errors: 0 }});
+          ks.calls += 1; if (err) ks.errors += 1;
+          const ts = byTool[nm] || (byTool[nm] = {{ name: nm, kind: kd, calls: 0, errors: 0, agents: [], last_error_session_id: '', last_error_turn_index: null }});
+          ts.calls += 1; if (!ts.agents.includes(s.agent)) ts.agents.push(s.agent);
+          if (err) {{ ts.errors += 1; if (!ts.last_error_session_id) {{ ts.last_error_session_id = s.id; ts.last_error_turn_index = t.index; }} }}
+        }}
+      }}
+    }}
+    return {{
+      total_calls: totalCalls, total_errors: totalErrors,
+      error_rate: totalCalls ? totalErrors / totalCalls : 0,
+      unique_tools: Object.keys(byTool).length,
+      by_kind: Object.values(byKind).map(k => ({{ ...k, share: totalCalls ? k.calls / totalCalls : 0, error_rate: k.calls ? k.errors / k.calls : 0 }})).sort((a, b) => b.calls - a.calls),
+      by_mcp_server: [],
+      tools: Object.values(byTool).map(t => ({{ ...t, error_rate: t.calls ? t.errors / t.calls : 0 }})).sort((a, b) => b.calls - a.calls).slice(0, 12),
+    }};
+  }}
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
     return {{ formatted: (DEMO.digest && DEMO.digest[fmt]) || '' }};
@@ -1668,11 +1699,12 @@ async function renderAnalytics() {{
   document.getElementById('btn-stats').classList.add('active');
   const sinceQ = state.analyticsSince ? `?since=${{encodeURIComponent(state.analyticsSince)}}` : '';
   const wasteQ = state.analyticsSince ? `?limit=6&since=${{encodeURIComponent(state.analyticsSince)}}` : '?limit=6';
-  const [data, guard, waste, audit] = await Promise.all([
+  const [data, guard, waste, audit, toolsTel] = await Promise.all([
     apiGet('/api/stats' + sinceQ),
     apiGet('/api/guard'),
     apiGet('/api/waste' + wasteQ),
     apiGet('/api/audit' + sinceQ),
+    apiGet('/api/tools' + sinceQ),
   ]);
   state.stats = data;
   state.guard = guard;
@@ -1791,6 +1823,36 @@ async function renderAnalytics() {{
             <span class="bar-val">${{m.sessions}} sess · ${{fmtTok(m.total_tokens || 0)}} · $${{costVal.toFixed(2)}}${{savedTag}}</span>
           </div>`;
       }}).join('') : '<div style="font-size:12px;color:var(--muted)">No model metadata indexed yet.</div>'}}
+    </div>
+    <div class="card" id="tools-card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">Tool &amp; MCP Server Reliability</h3>
+        <span class="tc-kind">${{(toolsTel && toolsTel.total_calls) || 0}} calls · ${{(toolsTel && toolsTel.unique_tools) || 0}} tools · ${{Math.round(((toolsTel && toolsTel.error_rate) || 0) * 1000) / 10}}% fail rate</span>
+      </div>
+      ${{(() => {{
+        const kinds = (toolsTel && toolsTel.by_kind) || [];
+        const kindColors = {{ shell: '#f59e0b', read: '#3b82f6', write: '#10b981', search: '#8b5cf6', web: '#06b6d4', other: '#64748b' }};
+        const segs = kinds.map(k => `<div style="width:${{Math.max(2, (k.share || 0) * 100).toFixed(1)}}%;height:100%;background:${{kindColors[k.kind] || '#64748b'}}" title="${{esc(k.kind)}}: ${{k.calls}} calls (${{Math.round((k.share||0)*100)}}%)"></div>`).join('');
+        const leg = kinds.map(k => `<span style="display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-2)"><span style="width:8px;height:8px;border-radius:2px;background:${{kindColors[k.kind] || '#64748b'}}"></span>${{esc(k.kind)}} ${{Math.round((k.share||0)*100)}}%</span>`).join('');
+        const tList = (toolsTel && toolsTel.tools) || [];
+        const maxTC = Math.max(1, ...tList.map(t => t.calls || 0));
+        const rowsHtml = tList.slice(0, 8).map(t => {{
+          const errPct = Math.round((t.error_rate || 0) * 1000) / 10;
+          const eCol = t.errors === 0 ? 'var(--ok)' : (errPct >= 20 ? 'var(--err)' : 'var(--warn)');
+          const jumpAttrs = t.last_error_session_id ? ` class="model-row clickable" data-jump-sess="${{esc(t.last_error_session_id)}}" data-jump-turn="${{t.last_error_turn_index ?? 0}}" title="Click to inspect latest failing ${{esc(t.name)}} turn"` : ' class="model-row"';
+          return `
+            <div${{jumpAttrs}}>
+              <span style="font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${{esc(t.name)}}"><strong>${{esc(t.name)}}</strong> <span style="color:var(--muted);font-size:10.5px">${{esc(t.kind)}}</span></span>
+              <div class="bar-track"><div class="bar-fill" style="width:${{((t.calls || 0) / maxTC * 100).toFixed(1)}}%;background:${{kindColors[t.kind] || 'var(--accent)'}}"></div></div>
+              <span class="bar-val">${{t.calls}} calls · <span style="color:${{eCol}}">${{t.errors}} err (${{errPct}}%)</span></span>
+            </div>`;
+        }}).join('');
+        return kinds.length
+          ? `<div style="display:flex;height:8px;border-radius:999px;overflow:hidden;background:var(--surface-2);margin-bottom:8px">${{segs}}</div>
+             <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">${{leg}}</div>
+             ${{rowsHtml}}`
+          : '<div style="font-size:12px;color:var(--muted)">No tool calls indexed yet.</div>';
+      }})()}}
     </div>
     <div class="card" id="audit-card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">

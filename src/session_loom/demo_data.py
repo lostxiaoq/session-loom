@@ -20,6 +20,7 @@ from .parsers.common import finalize_session
 from .pricing import estimate_cache_savings_usd
 from .prompts import extract_prompts
 from .store import SessionStore
+from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
 
 
@@ -374,6 +375,7 @@ def generate_demo_html(output_path: Path) -> Path:
         }
         prompts_bundle = extract_prompts(store, limit=30)
         commands_bundle = extract_commands(store, limit=60)
+        tools_bundle = compute_tool_telemetry(store, limit=30)
         audit_bundle = audit_secrets(store, limit=25)
 
     demo_annotations: dict[str, dict[str, Any]] = {
@@ -418,6 +420,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "digest": digest_bundle,
             "prompts": prompts_bundle,
             "commands": commands_bundle,
+            "tools": tools_bundle,
             "audit": audit_bundle,
             "guard": {
                 "at_risk_default_30d": True,

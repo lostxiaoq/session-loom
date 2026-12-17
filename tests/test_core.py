@@ -1065,3 +1065,84 @@ def test_cross_agent_shell_commands_dedup_redaction_and_mcp(tmp_path: Path) -> N
         payload = json.loads(call_resp["result"]["content"][0]["text"])
         assert payload["unique_commands"] == 1
         assert payload["commands"][0]["runs"] == 2
+
+
+def test_tool_and_mcp_reliability_telemetry(tmp_path: Path) -> None:
+    from session_loom.mcp_server import McpServer
+    from session_loom.models import Session, ToolCall, Turn
+    from session_loom.parsers.common import finalize_session
+    from session_loom.tools_telemetry import (
+        compute_tool_telemetry,
+        extract_mcp_server,
+        format_tool_telemetry_text,
+    )
+
+    assert extract_mcp_server("mcp__playwright__browser_click") == "playwright"
+    assert extract_mcp_server("mcp_github_create_pr") == "github"
+    assert extract_mcp_server("Bash") is None
+
+    with SessionStore(tmp_path / "tools.db") as store:
+        s1 = finalize_session(
+            Session(
+                id="claude:t1",
+                agent="claude",
+                source_path="/tmp/t1.jsonl",
+                project="web-app",
+                updated_at="2026-12-17T08:00:00Z",
+                turns=[
+                    Turn(
+                        index=0,
+                        role="assistant",
+                        text="Inspecting page",
+                        tool_calls=[
+                            ToolCall(
+                                name="mcp__playwright__browser_click",
+                                kind="web",
+                                is_error=True,
+                                output_preview="Timeout waiting for selector #submit",
+                            ),
+                            ToolCall(
+                                name="mcp__playwright__browser_snapshot",
+                                kind="web",
+                                is_error=False,
+                            ),
+                            ToolCall(name="Bash", kind="shell", command="pytest", is_error=False),
+                        ],
+                    )
+                ],
+            )
+        )
+        store.upsert_session(s1)
+        store._conn.commit()
+
+        rep = compute_tool_telemetry(store)
+        assert rep["total_calls"] == 3
+        assert rep["total_errors"] == 1
+        assert rep["unique_tools"] == 3
+        assert rep["by_mcp_server"][0]["server"] == "playwright"
+        assert rep["by_mcp_server"][0]["calls"] == 2
+        assert rep["by_mcp_server"][0]["errors"] == 1
+        assert rep["by_mcp_server"][0]["tool_count"] == 2
+
+        failed_only = compute_tool_telemetry(store, failed_only=True)
+        assert len(failed_only["tools"]) == 1
+        assert failed_only["tools"][0]["name"] == "mcp__playwright__browser_click"
+        assert failed_only["tools"][0]["last_error_session_id"] == "claude:t1"
+
+        txt = format_tool_telemetry_text(rep)
+        assert "By MCP Server:" in txt
+        assert "playwright" in txt
+
+        # 17th MCP tool: get_tool_telemetry
+        srv = McpServer(store, auto_sync=False)
+        res = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {"name": "get_tool_telemetry", "arguments": {"failed_only": True}},
+            }
+        )
+        assert res is not None
+        mcp_data = json.loads(res["result"]["content"][0]["text"])
+        assert mcp_data["tools"][0]["mcp_server"] == "playwright"
