@@ -10,7 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .analytics import compute_analytics, compute_waste_leaderboard
+from .analytics import compute_analytics, compute_waste_leaderboard, export_sessions_csv
 from .archive import archive_sessions, audit_claude_retention
 from .audit import audit_secrets
 from .card import generate_card_svg
@@ -67,6 +67,19 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 agent = (qs.get("agent") or [None])[0]
                 since = (qs.get("since") or [None])[0]
                 self._send_json(compute_analytics(store, agent=agent, since=since))
+                return
+
+            if path == "/api/stats.csv":
+                agent = (qs.get("agent") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                csv_bytes = export_sessions_csv(store, agent=agent, since=since).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="session-loom-spend.csv"')
+                self.send_header("Content-Length", str(len(csv_bytes)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(csv_bytes)
                 return
 
             if path == "/api/waste":

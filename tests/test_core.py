@@ -931,6 +931,19 @@ def test_cache_savings_and_model_spend_breakdown(tmp_path: Path) -> None:
         svg = render_card_svg(card_data, theme="dark")
         assert "saved ~$13.72 vs uncached" in svg
 
+        # Auto-redacted RFC 4180 CSV ledger export
+        import csv as _csv
+        import io as _io
+
+        from session_loom.analytics import export_sessions_csv
+
+        csv_text = export_sessions_csv(store)
+        rows = list(_csv.DictReader(_io.StringIO(csv_text)))
+        assert len(rows) == 2
+        by_id = {r["session_id"]: r for r in rows}
+        assert float(by_id["claude:opus-1"]["cache_savings_usd"]) == 13.5
+        assert float(by_id["codex:gpt5-1"]["cache_savings_usd"]) == 0.225
+
 
 def test_cross_agent_shell_commands_dedup_redaction_and_mcp(tmp_path: Path) -> None:
     from session_loom.commands import extract_commands, format_commands_markdown

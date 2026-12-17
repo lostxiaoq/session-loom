@@ -71,6 +71,7 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handof
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom top --since 7d --budget 25
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom diagnose <session-id>
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --waste
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom stats --csv --since 30d -o ai-spend.csv
 
 # 8. Export a single session (.html/.md/.json) or bulk-export an Obsidian-ready folder with INDEX.md
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom export <session-id> -o replay.html

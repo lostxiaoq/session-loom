@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 from collections import Counter
 from typing import Any
@@ -152,6 +154,7 @@ def compute_analytics(
     )[:12]
     agents_list = sorted(by_agent.values(), key=lambda x: (-x["sessions"], -x["total_tokens"]))
     days_list = sorted(by_day.values(), key=lambda x: x["day"])[-30:]
+    heatmap_days = sorted(by_day.values(), key=lambda x: x["day"])[-140:]
 
     return {
         "total_sessions": len(rows),
@@ -165,10 +168,90 @@ def compute_analytics(
         "by_project": projects_list,
         "by_model": models_list,
         "by_day": days_list,
+        "heatmap_days": heatmap_days,
         "top_edited_files": [
             {"file": path, "sessions": cnt} for path, cnt in file_edits.most_common(12)
         ],
     }
+
+
+def export_sessions_csv(
+    store: SessionStore,
+    *,
+    agent: str | None = None,
+    since: str | None = None,
+) -> str:
+    """Export an auto-redacted RFC 4180 CSV spend & telemetry ledger across indexed sessions."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if agent:
+        clauses.append("agent = ?")
+        params.append(agent)
+    cutoff = _parse_since_cutoff(since)
+    if cutoff:
+        clauses.append("updated_at >= ?")
+        params.append(cutoff)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = store._conn.execute(
+        f"SELECT * FROM sessions {where} ORDER BY updated_at DESC",
+        tuple(params),
+    ).fetchall()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "session_id",
+            "updated_at",
+            "agent",
+            "model",
+            "project",
+            "title",
+            "turns",
+            "tool_calls",
+            "errors",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "total_tokens",
+            "cache_hit_ratio",
+            "estimated_cost_usd",
+            "cache_savings_usd",
+        ]
+    )
+    for r in rows:
+        u = TokenUsage(
+            input_tokens=int(r["input_tokens"] or 0),
+            output_tokens=int(r["output_tokens"] or 0),
+            cache_read_tokens=int(r["cache_read_tokens"] or 0),
+            cache_write_tokens=int(r["cache_write_tokens"] or 0),
+            reasoning_tokens=int(r["reasoning_tokens"] or 0),
+        )
+        mdl = str(r["model"] or "")
+        saved = estimate_cache_savings_usd(mdl, u)
+        writer.writerow(
+            [
+                str(r["id"]),
+                str(r["updated_at"] or ""),
+                str(r["agent"] or ""),
+                mdl,
+                redact_str(str(r["project"] or ""), anonymize_home=True),
+                redact_str(str(r["title"] or ""), anonymize_home=True),
+                int(r["turn_count"] or 0),
+                int(r["tool_call_count"] or 0),
+                int(r["error_count"] or 0),
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read_tokens,
+                u.cache_write_tokens,
+                u.total_tokens,
+                round(u.cache_hit_ratio, 4),
+                round(float(r["estimated_cost_usd"] or 0.0), 6),
+                round(saved, 6),
+            ]
+        )
+    return buf.getvalue()
 
 
 def compute_waste_leaderboard(

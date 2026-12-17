@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
-from .analytics import compute_analytics, compute_waste_leaderboard
+from .analytics import compute_analytics, compute_waste_leaderboard, export_sessions_csv
 from .archive import apply_claude_retention_fix, archive_sessions, audit_claude_retention
 from .audit import audit_secrets, format_audit_text
 from .card import generate_card_svg
@@ -172,6 +172,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--waste",
         action="store_true",
         help="Show top friction & token-burn sessions ranked by Friction Radar score and cost.",
+    )
+    sp_stats.add_argument(
+        "--csv",
+        action="store_true",
+        help="Export per-session auto-redacted spend & token ledger as RFC 4180 CSV.",
+    )
+    sp_stats.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="Write --csv (or --json) stats output to a file.",
     )
     sp_stats.add_argument("--json", action="store_true")
 
@@ -708,12 +720,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "stats":
             _ensure_indexed(store, no_sync=args.no_sync)
+            if args.csv:
+                csv_text = export_sessions_csv(store, agent=args.agent, since=args.since)
+                if args.output:
+                    args.output.parent.mkdir(parents=True, exist_ok=True)
+                    args.output.write_text(csv_text, encoding="utf-8")
+                    row_count = max(0, len(csv_text.splitlines()) - 1)
+                    print(f"Wrote {row_count} session row(s) to {args.output}")
+                else:
+                    print(csv_text, end="")
+                return 0
             data = compute_analytics(store, agent=args.agent, since=args.since)
             if args.waste:
                 waste = compute_waste_leaderboard(store, agent=args.agent, since=args.since, limit=8)
                 data["waste_leaderboard"] = waste
             if args.json:
-                print(json.dumps(data, indent=2, ensure_ascii=False))
+                rendered_json = json.dumps(data, indent=2, ensure_ascii=False)
+                if args.output:
+                    args.output.parent.mkdir(parents=True, exist_ok=True)
+                    args.output.write_text(rendered_json + "\n", encoding="utf-8")
+                    print(f"Wrote JSON stats to {args.output}")
+                else:
+                    print(rendered_json)
                 return 0
             u = data["usage"]
             print(f"Sessions: {data['total_sessions']}  Turns: {data['total_turns']}  Tools: {data['total_tool_calls']}")

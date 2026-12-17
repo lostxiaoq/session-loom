@@ -224,6 +224,15 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     capsys.readouterr()
     assert "# Cross-Agent Shell Command History" in cmd_md_path.read_text(encoding="utf-8")
 
+    # stats --csv (auto-redacted spend & token ledger)
+    csv_path = tmp_path / "spend.csv"
+    assert main([*base, "stats", "--csv", "-o", str(csv_path)]) == 0
+    capsys.readouterr()
+    csv_body = csv_path.read_text(encoding="utf-8")
+    assert "session_id,updated_at,agent,model,project" in csv_body
+    assert "cache_savings_usd" in csv_body
+    assert "sk-ant-api03-DemoSecretKey" not in csv_body
+
     # completion (bash, zsh, fish)
     for sh in ("bash", "zsh", "fish"):
         assert main([*base, "completion", sh]) == 0

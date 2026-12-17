@@ -405,6 +405,8 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
   display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr) auto;
   align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12px;
 }}
+.model-row.clickable {{ cursor: pointer; padding: 3px 4px; border-radius: 6px; }}
+.model-row.clickable:hover {{ background: var(--surface-2); }}
 @media (max-width: 600px) {{
   .model-row {{ grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) auto; gap: 6px; }}
 }}
@@ -1613,8 +1615,9 @@ async function renderAnalytics() {{
           <h1 class="detail-title">Cross-Agent Workspace Analytics</h1>
           <div class="detail-sub">Unified local telemetry across 16 AI coding agents. Click any project to distill AGENTS.md or any file for cross-agent blame.</div>
         </div>
-        <div class="detail-bar" style="margin-bottom:0">
+        <div class="detail-bar" style="margin-bottom:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${{[['', 'All time'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']].map(([val, lbl]) => `<button type="button" class="tab-btn ${{state.analyticsSince===val?'active':''}}" data-an-since="${{val}}">${{lbl}}</button>`).join('')}}
+          <button type="button" class="btn" id="btn-export-csv" title="Download auto-redacted per-session spend &amp; token ledger (.csv)">Export CSV</button>
         </div>
       </div>
       <div class="kpi-grid">
@@ -1647,9 +1650,9 @@ async function renderAnalytics() {{
     ${{renderDailyTrend(data.by_day || [])}}
     <div class="analytics-grid">
       <div class="card">
-        <h3>By Agent</h3>
+        <h3>By Agent (Click to Filter)</h3>
         ${{(data.by_agent||[]).map(a => `
-          <div class="bar-row">
+          <div class="bar-row clickable" data-filter-agent="${{esc(a.agent)}}" title="Click to filter sidebar to ${{esc(a.agent)}} sessions">
             <span><strong style="color:${{agentColor(a.agent)}}">${{esc(a.agent)}}</strong></span>
             <div class="bar-track"><div class="bar-fill" style="width:${{(a.sessions/maxAg*100).toFixed(1)}}%;background:${{agentColor(a.agent)}}"></div></div>
             <span class="bar-val">${{a.sessions}} · $${{a.estimated_cost_usd.toFixed(2)}}</span>
@@ -1694,7 +1697,7 @@ async function renderAnalytics() {{
         const pct = costVal > 0 ? (costVal / maxModelCost) * 100 : ((m.total_tokens || 0) / maxModelTok) * 100;
         const savedTag = savedVal >= 0.005 ? ` · <span style="color:var(--ok)">saved $${{savedVal.toFixed(2)}}</span>` : '';
         return `
-          <div class="model-row">
+          <div class="model-row clickable" data-filter-model="${{esc(m.model)}}" title="Click to inspect latest ${{esc(m.model)}} session">
             <span style="font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${{esc(m.model)}}"><strong>${{esc(m.model)}}</strong></span>
             <div class="bar-track"><div class="bar-fill" style="width:${{Math.max(2, pct).toFixed(1)}}%;background:var(--accent)"></div></div>
             <span class="bar-val">${{m.sessions}} sess · ${{fmtTok(m.total_tokens || 0)}} · $${{costVal.toFixed(2)}}${{savedTag}}</span>
@@ -1737,6 +1740,25 @@ async function renderAnalytics() {{
   pane.querySelectorAll('[data-an-since]').forEach(btn => btn.addEventListener('click', () => {{
     state.analyticsSince = btn.dataset.anSince;
     renderAnalytics();
+  }}));
+  const csvBtn = document.getElementById('btn-export-csv');
+  if (csvBtn) csvBtn.addEventListener('click', downloadAnalyticsCsv);
+  pane.querySelectorAll('[data-filter-agent]').forEach(el => el.addEventListener('click', async () => {{
+    const ag = el.dataset.filterAgent;
+    state.agentFilter = ag;
+    await refreshList();
+    const target = state.sessions.find(s => s.agent === ag);
+    if (target) await selectSession(target.id);
+  }}));
+  pane.querySelectorAll('[data-filter-model]').forEach(el => el.addEventListener('click', async () => {{
+    const mdl = el.dataset.filterModel;
+    const target = state.sessions.find(s => s.model === mdl);
+    if (target) {{
+      await selectSession(target.id);
+    }} else {{
+      const inp = document.getElementById('global-search');
+      if (inp) {{ inp.value = mdl; state.query = mdl; await refreshList(); }}
+    }}
   }}));
 
   const BUDGET_KEY = 'session-loom-budget-usd-v1';
@@ -2500,6 +2522,7 @@ function buildCommandItems() {{
     {{ cat: 'Action', label: 'Open Analytics, Budget Guardrail & Secret Audit', kbd: '', run: () => renderAnalytics() }},
     {{ cat: 'Action', label: 'Open Cross-Agent Prompt Library', kbd: '', run: () => openPromptsModal() }},
     {{ cat: 'Action', label: 'Open Cross-Agent Shell Command History', kbd: '', run: () => openCommandsModal() }},
+    {{ cat: 'Action', label: 'Export Spend & Sessions CSV Ledger', kbd: '', run: () => downloadAnalyticsCsv() }},
     {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
     {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},
     {{ cat: 'Action', label: 'Distill Project Memory → AGENTS.md', kbd: 'd', run: () => openDistillModal() }},
@@ -2572,6 +2595,37 @@ function openCommandPalette() {{
   cmdActiveIdx = 0;
   renderCommandPalette();
   setTimeout(() => inp.focus(), 10);
+}}
+
+function downloadAnalyticsCsv() {{
+  if (!DEMO) {{
+    const q = state.analyticsSince ? `?since=${{encodeURIComponent(state.analyticsSince)}}` : '';
+    window.location.href = '/api/stats.csv' + q;
+    return;
+  }}
+  const cutoff = demoSinceCutoff(state.analyticsSince || '');
+  const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
+  const escCsv = v => {{
+    const s = String(v ?? '');
+    return /[",\\n\\r]/.test(s) ? `"${{s.replace(/"/g, '""')}}"` : s;
+  }};
+  const header = ['session_id','updated_at','agent','model','project','title','turns','tool_calls','errors','input_tokens','output_tokens','cache_read_tokens','cache_write_tokens','total_tokens','cache_hit_ratio','estimated_cost_usd','cache_savings_usd'];
+  const lines = [header.join(',')];
+  for (const s of rows) {{
+    const u = s.usage || {{}};
+    lines.push([
+      s.id, s.updated_at || '', s.agent || '', s.model || '', s.project || '', s.title || '',
+      s.turn_count || 0, s.tool_call_count || 0, s.error_count || 0,
+      u.input_tokens || 0, u.output_tokens || 0, u.cache_read_tokens || 0, u.cache_write_tokens || 0,
+      u.total_tokens || 0, Number(u.cache_hit_ratio || 0).toFixed(4),
+      Number(s.estimated_cost_usd || 0).toFixed(6), Number(s.cache_savings_usd || 0).toFixed(6),
+    ].map(escCsv).join(','));
+  }}
+  const blob = new Blob([lines.join('\\n') + '\\n'], {{ type: 'text/csv;charset=utf-8' }});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'session-loom-spend.csv';
+  a.click();
 }}
 
 document.getElementById('btn-cmd-palette').addEventListener('click', openCommandPalette);
