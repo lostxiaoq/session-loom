@@ -93,12 +93,29 @@ def build_parser() -> argparse.ArgumentParser:
     sp_list.add_argument("--limit", type=int, default=20)
     sp_list.add_argument("--json", action="store_true")
 
-    # search
-    sp_search = sub.add_parser("search", help="Full-text search (FTS5 + CJK) across all sessions.")
-    sp_search.add_argument("query", help="Search query.")
+    # search (aliases: grep, rg)
+    sp_search = sub.add_parser(
+        "search",
+        aliases=["grep", "rg"],
+        help="Full-text (FTS5 + CJK) or regex (-E) search across all 16 coding agents.",
+    )
+    sp_search.add_argument("query", help="Search query or regular expression (with -E/--regex).")
     sp_search.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
     sp_search.add_argument("--project", default=None)
     sp_search.add_argument("--since", default=None, help="Filter hits since date (YYYY-MM-DD) or window (e.g. 7d).")
+    sp_search.add_argument(
+        "--role",
+        choices=("user", "assistant", "tool", "system"),
+        default=None,
+        help="Restrict matches to a specific turn role (e.g. user prompts or assistant replies).",
+    )
+    sp_search.add_argument(
+        "-E",
+        "--regex",
+        action="store_true",
+        help="Treat query as a case-insensitive regular expression.",
+    )
+    sp_search.add_argument("--no-color", action="store_true", help="Disable ANSI match highlighting.")
     sp_search.add_argument("--limit", type=int, default=15)
     sp_search.add_argument("--json", action="store_true")
 
@@ -548,26 +565,42 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             return 0
 
-        if args.command == "search":
+        if args.command in ("search", "grep", "rg"):
             _ensure_indexed(store, no_sync=args.no_sync)
-            hits = store.search(
-                args.query,
-                agent=args.agent,
-                project=args.project,
-                since=args.since,
-                limit=args.limit,
-            )
+            try:
+                hits = store.search(
+                    args.query,
+                    agent=args.agent,
+                    project=args.project,
+                    since=args.since,
+                    role=args.role,
+                    regex=args.regex,
+                    limit=args.limit,
+                )
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
             if args.json:
-                print(json.dumps([h.to_dict() for h in hits], indent=2, ensure_ascii=False))
+                print(
+                    json.dumps(
+                        [{**h.to_dict(), "snippet": redact_str(h.snippet)} for h in hits],
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
                 return 0
             if not hits:
                 print(f"No matches for: {args.query}")
                 return 0
+            use_color = should_use_color(args.no_color)
             for h in hits:
+                snip = redact_str(h.snippet)
+                if use_color:
+                    snip = snip.replace("[[", "\033[1;33m").replace("]]", "\033[0m")
                 print(
-                    f"[{h.agent}] {h.session_id} (turn #{h.turn_index + 1}, {h.role}) — {h.title}"
+                    f"[{h.agent}] {h.session_id} (turn #{h.turn_index + 1}, {h.role}) — {redact_str(h.title)}"
                 )
-                print(f"  {redact_str(h.snippet)}")
+                print(f"  {snip}")
             return 0
 
         if args.command == "show":

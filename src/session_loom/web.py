@@ -259,10 +259,22 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                 agent = (qs.get("agent") or [None])[0]
                 project = (qs.get("project") or [None])[0]
                 since = (qs.get("since") or [None])[0]
+                role = (qs.get("role") or [None])[0]
+                regex_flag = (qs.get("regex") or ["0"])[0] in ("1", "true", "yes")
                 limit = int((qs.get("limit") or ["30"])[0])
-                hits = store.search(
-                    q, agent=agent, project=project, since=since, limit=min(limit, 100)
-                )
+                try:
+                    hits = store.search(
+                        q,
+                        agent=agent,
+                        project=project,
+                        since=since,
+                        role=role,
+                        regex=regex_flag,
+                        limit=min(limit, 100),
+                    )
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=400)
+                    return
                 self._send_json(
                     [
                         {**h.to_dict(), "snippet": redact_str(h.snippet, anonymize_home=True)}

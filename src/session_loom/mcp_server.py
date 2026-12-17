@@ -32,13 +32,23 @@ MCP_TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Search keywords (English or CJK)."},
+                "query": {"type": "string", "description": "Search keywords (English or CJK) or regex pattern when regex=true."},
                 "agent": {
                     "type": "string",
-                    "description": "Optional agent filter: claude, codex, antigravity, gemini, pi, hermes, opencode.",
+                    "description": "Optional agent filter across all 16 supported coding agents.",
                 },
                 "project": {"type": "string", "description": "Optional project name substring filter."},
                 "since": {"type": "string", "description": "Optional date (YYYY-MM-DD) or window like '7d'."},
+                "role": {
+                    "type": "string",
+                    "enum": ["user", "assistant", "tool", "system"],
+                    "description": "Optional turn role filter (e.g. 'user' for prompts only, 'assistant' for replies).",
+                },
+                "regex": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Treat query as a case-insensitive regular expression.",
+                },
                 "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50},
             },
             "required": ["query"],
@@ -367,6 +377,8 @@ class McpServer:
                 agent=args.get("agent") or None,
                 project=args.get("project") or None,
                 since=args.get("since") or None,
+                role=args.get("role") or None,
+                regex=bool(args.get("regex")),
                 limit=int(args.get("limit") or 10),
             )
             payload = [

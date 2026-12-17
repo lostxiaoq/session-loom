@@ -26,7 +26,8 @@
 
 ## Quick Commands
 - `session-loom guard --fix && session-loom archive && session-loom hook install`: Prevent Claude Code 30-day silent deletion, snapshot all sessions to permanent vault, and install a reversible background `post-commit` Git hook.
-- `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with `Cmd+K` Command Palette, live search, project/tag/pinned filters, in-session turn find, rich Markdown, compare diff, analytics & SVG card.
+- `session-loom search <query>` (aliases `grep`, `rg`, flags `-E/--regex`, `--role user|assistant`, `--since`): Full-text FTS5, CJK substring, and regex search across all 16 coding agents with ANSI highlighting and auto-redacted snippets.
+- `session-loom ui`: Launch local 3-pane Web UI (`127.0.0.1:4318`) with `Cmd+K` Command Palette, live search + `.*` regex toggle, project/tag/pinned filters, in-session turn find, rich Markdown, compare diff, analytics & SVG card.
 - `session-loom top --since 7d [--budget 25]`: Zero-dependency ANSI terminal spend, model breakdown, prompt-cache savings, budget guardrail & friction dashboard across all 16 agents (`--watch`, `--json`, `--no-color`).
 - `session-loom stats --csv [--since 30d] [-o ai-spend.csv]`: Export an auto-redacted RFC 4180 CSV spend & token ledger (with per-session cache savings) for spreadsheets & expense tracking.
 - `session-loom pin <id> --note "..."` & `session-loom tag <id> +incident +redis`: Persistent bookmarks, tags & personal notes that survive re-syncs.
@@ -47,7 +48,7 @@
 - `session-loom doctor`: Environment self-diagnostics across all 16 agent paths, index DB, vault & retention shield.
 
 ## MCP Server Tools (17)
-- `search_sessions(query, agent?, project?, since?, limit?)`
+- `search_sessions(query, agent?, project?, since?, role?, regex?, limit?)`
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)`
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)`
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)`

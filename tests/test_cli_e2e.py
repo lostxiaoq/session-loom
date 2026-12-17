@@ -233,6 +233,15 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert "cache_savings_usd" in csv_body
     assert "sk-ant-api03-DemoSecretKey" not in csv_body
 
+    # search (FTS5 + regex -E + role filter + grep/rg alias + invalid regex handling)
+    assert main([*base, "grep", "-E", r"time\.(monotonic|time)", "--role", "assistant", "--json"]) == 0
+    rx_hits = json.loads(capsys.readouterr().out)
+    assert len(rx_hits) >= 1
+    assert all(h["role"] == "assistant" for h in rx_hits)
+    assert all("sk-ant-api03-DemoSecretKey" not in h["snippet"] for h in rx_hits)
+    assert main([*base, "search", "-E", "[bad-regex"]) == 1
+    capsys.readouterr()
+
     # tools (cross-agent tool & MCP server reliability telemetry)
     assert main([*base, "tools", "--json"]) == 0
     tools_rep = json.loads(capsys.readouterr().out)

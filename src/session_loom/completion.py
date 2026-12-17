@@ -8,6 +8,8 @@ SUBCOMMANDS: tuple[str, ...] = (
     "sync",
     "list",
     "search",
+    "grep",
+    "rg",
     "show",
     "handoff",
     "export",

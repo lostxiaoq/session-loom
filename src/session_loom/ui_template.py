@@ -117,10 +117,19 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 .search-wrap {{ position: relative; flex: 1; min-width: 140px; max-width: 480px; }}
 .search-wrap input {{
   width: 100%; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 42px 6px 11px; font-size: 13px;
+  border-radius: 8px; padding: 6px 66px 6px 11px; font-size: 13px;
   transition: border-color .15s;
 }}
 .search-wrap input:focus {{ border-color: var(--accent); outline: none; }}
+.search-wrap input.regex-err {{ border-color: var(--err); }}
+.regex-btn {{
+  position: absolute; right: 30px; top: 50%; transform: translateY(-50%);
+  font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--muted);
+  background: transparent; border: 1px solid var(--border); border-radius: 4px;
+  padding: 0 5px; cursor: pointer; line-height: 18px;
+}}
+.regex-btn:hover {{ color: var(--text); border-color: var(--text-2); }}
+.regex-btn.active {{ color: #fff; background: var(--accent); border-color: var(--accent); }}
 .kbd-hint {{
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   font-family: var(--mono); font-size: 11px; color: var(--muted);
@@ -496,6 +505,7 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
     </div>
     <div class="search-wrap">
       <input id="global-search" type="search" placeholder="Search across 16 agents, files, errors, or CJK keywords…" autocomplete="off" />
+      <button type="button" class="regex-btn" id="btn-regex-search" title="Toggle Regular Expression search (.*)">.*</button>
       <span class="kbd-hint">/</span>
     </div>
     <div class="top-actions">
@@ -1120,11 +1130,17 @@ function demoApi(path) {{
       .map(({{turns, commands_run, ...summary}}) => summary);
   }}
   if (u.pathname === '/api/search') {{
-    const q = (u.searchParams.get('q') || '').trim().toLowerCase();
+    const qRaw = (u.searchParams.get('q') || '').trim();
+    const q = qRaw.toLowerCase();
     const ag = u.searchParams.get('agent') || '';
     const pr = (u.searchParams.get('project') || '').trim().toLowerCase();
     const since = u.searchParams.get('since') || '';
+    const useRegex = ['1', 'true', 'yes'].includes(u.searchParams.get('regex') || '');
     const cutoff = demoSinceCutoff(since);
+    let rx = null;
+    if (useRegex && qRaw) {{
+      try {{ rx = new RegExp(qRaw, 'i'); }} catch (e) {{ throw new Error('Invalid regex: ' + e.message); }}
+    }}
     const hits = [];
     for (const s of DEMO.sessions) {{
       if (ag && s.agent !== ag) continue;
@@ -1132,13 +1148,19 @@ function demoApi(path) {{
       if (cutoff && String(s.updated_at || '') < cutoff) continue;
       for (const t of s.turns) {{
         const blob = [t.text, ...(t.tool_calls||[]).map(c => c.name+' '+c.arguments_preview+' '+c.output_preview)].join(' ');
-        const idx = blob.toLowerCase().indexOf(q);
+        let idx = -1, mLen = q.length;
+        if (rx) {{
+          const m = rx.exec(blob);
+          if (m && m[0].length > 0) {{ idx = m.index; mLen = m[0].length; }}
+        }} else {{
+          idx = blob.toLowerCase().indexOf(q);
+        }}
         if (idx >= 0) {{
           const start = Math.max(0, idx - 65);
-          const end = Math.min(blob.length, idx + q.length + 75);
+          const end = Math.min(blob.length, idx + mLen + 75);
           const piece = blob.slice(start, end);
           const rel = idx - start;
-          const snip = (start > 0 ? '… ' : '') + piece.slice(0, rel) + '[[' + piece.slice(rel, rel + q.length) + ']]' + piece.slice(rel + q.length) + (end < blob.length ? ' …' : '');
+          const snip = (start > 0 ? '… ' : '') + piece.slice(0, rel) + '[[' + piece.slice(rel, rel + mLen) + ']]' + piece.slice(rel + mLen) + (end < blob.length ? ' …' : '');
           hits.push({{
             session_id: s.id, agent: s.agent, title: s.title, project: s.project,
             model: s.model, updated_at: s.updated_at, turn_index: t.index, role: t.role, snippet: snip
@@ -2264,12 +2286,20 @@ async function fetchSessions() {{
 
 async function refreshList() {{
   const q = state.query.trim();
+  const inp = document.getElementById('global-search');
+  if (inp) inp.classList.remove('regex-err');
   if (q) {{
     const params = new URLSearchParams({{ q }});
     if (state.agentFilter) params.set('agent', state.agentFilter);
     if (state.projectFilter) params.set('project', state.projectFilter);
     if (state.sinceFilter) params.set('since', state.sinceFilter);
-    state.hits = await apiGet('/api/search?' + params.toString());
+    if (state.regexSearch) params.set('regex', '1');
+    try {{
+      state.hits = await apiGet('/api/search?' + params.toString());
+    }} catch (_) {{
+      if (inp) inp.classList.add('regex-err');
+      state.hits = [];
+    }}
   }} else {{
     state.hits = null;
   }}
@@ -2296,6 +2326,11 @@ document.getElementById('global-search').addEventListener('input', e => {{
   state.query = e.target.value;
   clearTimeout(searchTimer);
   searchTimer = setTimeout(refreshList, 140);
+}});
+document.getElementById('btn-regex-search').addEventListener('click', e => {{
+  state.regexSearch = !state.regexSearch;
+  e.target.classList.toggle('active', state.regexSearch);
+  if (state.query.trim()) refreshList();
 }});
 document.getElementById('btn-stats').addEventListener('click', renderAnalytics);
 document.getElementById('btn-pinned-only').addEventListener('click', async e => {{

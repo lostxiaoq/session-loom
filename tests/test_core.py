@@ -1146,3 +1146,69 @@ def test_tool_and_mcp_reliability_telemetry(tmp_path: Path) -> None:
         assert res is not None
         mcp_data = json.loads(res["result"]["content"][0]["text"])
         assert mcp_data["tools"][0]["mcp_server"] == "playwright"
+
+
+def test_regex_and_role_filtered_search_and_mcp(tmp_path: Path) -> None:
+    import pytest
+
+    from session_loom.mcp_server import McpServer
+    from session_loom.models import Session, Turn
+    from session_loom.parsers.common import finalize_session
+
+    with SessionStore(tmp_path / "rx.db") as store:
+        s1 = finalize_session(
+            Session(
+                id="claude:rx-1",
+                agent="claude",
+                source_path="/tmp/rx.jsonl",
+                project="edge-proxy",
+                updated_at="2026-12-17T10:00:00Z",
+                turns=[
+                    Turn(index=0, role="user", text="Investigate intermittent HTTP 502 and 504 gateway errors."),
+                    Turn(index=1, role="assistant", text="Fixed upstream keepalive timeout causing HTTP 502 retries."),
+                ],
+            )
+        )
+        store.upsert_session(s1)
+        store._conn.commit()
+
+        # Regex search matches pattern and wraps matched text in [[...]]
+        hits = store.search(r"HTTP\s+50[24]", regex=True)
+        assert len(hits) == 2
+        assert "[[HTTP 502]]" in hits[0].snippet
+
+        # Role filter restricts to assistant only (works for both FTS and regex)
+        asst_rx = store.search(r"HTTP\s+50[24]", regex=True, role="assistant")
+        assert len(asst_rx) == 1
+        assert asst_rx[0].role == "assistant"
+        assert asst_rx[0].turn_index == 1
+
+        user_fts = store.search("gateway", role="user")
+        assert len(user_fts) == 1
+        assert user_fts[0].role == "user"
+        assert store.search("gateway", role="assistant") == []
+
+        # Malformed regex raises clean ValueError
+        with pytest.raises(ValueError, match="Invalid regular expression"):
+            store.search("[unclosed", regex=True)
+
+        # MCP search_sessions supports regex + role
+        srv = McpServer(store, auto_sync=False)
+        resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "search_sessions",
+                    "arguments": {"query": r"HTTP\s+502", "regex": True, "role": "assistant"},
+                },
+            }
+        )
+        assert resp is not None
+        assert resp["result"]["isError"] is False
+        mcp_hits = json.loads(resp["result"]["content"][0]["text"])["hits"]
+        assert len(mcp_hits) == 1
+        assert mcp_hits[0]["session_id"] == "claude:rx-1"
+        assert mcp_hits[0]["turn_index"] == 1
+        assert mcp_hits[0]["role"] == "assistant"

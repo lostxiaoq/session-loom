@@ -602,14 +602,23 @@ class SessionStore:
         agent: str | None = None,
         project: str | None = None,
         since: str | None = None,
+        role: str | None = None,
+        regex: bool = False,
         limit: int = 25,
     ) -> list[SearchHit]:
-        """Full-text search using FTS5 with automatic CJK/substring fallback."""
+        """Full-text search using FTS5 with CJK/substring fallback and optional regex/role filters."""
         q = (query or "").strip()
         if not q:
             return []
 
         cutoff = _parse_since_cutoff(since)
+        role_norm = (role or "").strip().lower() or None
+
+        if regex:
+            return self._search_regex(
+                q, agent=agent, project=project, cutoff=cutoff, role=role_norm, limit=limit
+            )
+
         use_substring = bool(_CJK_RE.search(q))
         hits: list[SearchHit] = []
 
@@ -617,11 +626,18 @@ class SessionStore:
             fts_query = _build_fts_query(q)
             if fts_query:
                 hits = self._search_fts(
-                    fts_query, agent=agent, project=project, cutoff=cutoff, limit=limit
+                    fts_query,
+                    agent=agent,
+                    project=project,
+                    cutoff=cutoff,
+                    role=role_norm,
+                    limit=limit,
                 )
 
         if not hits:
-            hits = self._search_like(q, agent=agent, project=project, cutoff=cutoff, limit=limit)
+            hits = self._search_like(
+                q, agent=agent, project=project, cutoff=cutoff, role=role_norm, limit=limit
+            )
 
         return hits
 
@@ -632,6 +648,7 @@ class SessionStore:
         agent: str | None,
         project: str | None,
         cutoff: str | None,
+        role: str | None = None,
         limit: int,
     ) -> list[SearchHit]:
         clauses = ["turns_fts MATCH ?"]
@@ -645,6 +662,9 @@ class SessionStore:
         if cutoff:
             clauses.append("s.updated_at >= ?")
             params.append(cutoff)
+        if role:
+            clauses.append("turns_fts.role = ?")
+            params.append(role)
 
         sql = f"""
             SELECT
@@ -693,6 +713,7 @@ class SessionStore:
         agent: str | None,
         project: str | None,
         cutoff: str | None,
+        role: str | None = None,
         limit: int,
     ) -> list[SearchHit]:
         terms = [t for t in re.split(r"\s+", query.strip()) if t]
@@ -710,6 +731,9 @@ class SessionStore:
         if cutoff:
             clauses.append("s.updated_at >= ?")
             params.append(cutoff)
+        if role:
+            clauses.append("t.role = ?")
+            params.append(role)
 
         sql = f"""
             SELECT
@@ -745,6 +769,84 @@ class SessionStore:
             )
             for r in rows
         ]
+
+    def _search_regex(
+        self,
+        pattern: str,
+        *,
+        agent: str | None,
+        project: str | None,
+        cutoff: str | None,
+        role: str | None = None,
+        limit: int,
+    ) -> list[SearchHit]:
+        try:
+            compiled = re.compile(pattern, re.IGNORECASE)
+        except re.error as exc:
+            raise ValueError(f"Invalid regular expression: {exc}") from exc
+
+        clauses: list[str] = ["t.searchable != ''"]
+        params: list[Any] = []
+        if agent:
+            clauses.append("s.agent = ?")
+            params.append(agent)
+        if project:
+            clauses.append("LOWER(s.project) LIKE ?")
+            params.append(f"%{project.lower()}%")
+        if cutoff:
+            clauses.append("s.updated_at >= ?")
+            params.append(cutoff)
+        if role:
+            clauses.append("t.role = ?")
+            params.append(role)
+
+        sql = f"""
+            SELECT
+                s.id AS session_id,
+                s.agent,
+                s.title,
+                s.project,
+                s.model,
+                s.updated_at,
+                t.turn_index,
+                t.role,
+                t.searchable
+            FROM turns t
+            JOIN sessions s ON s.id = t.session_id
+            WHERE {' AND '.join(clauses)}
+            ORDER BY s.updated_at DESC, t.turn_index ASC
+        """
+        cur = self._conn.execute(sql, params)
+        hits: list[SearchHit] = []
+        target = max(1, limit)
+        for r in cur:
+            blob = str(r["searchable"] or "")
+            m = compiled.search(blob)
+            if not m:
+                continue
+            start = max(0, m.start() - 70)
+            end = min(len(blob), m.end() + 90)
+            prefix = "… " if start > 0 else ""
+            suffix = " …" if end < len(blob) else ""
+            snip = f"{prefix}{blob[start:m.start()]}[[{blob[m.start():m.end()]}]]{blob[m.end():end]}{suffix}"
+            snip = re.sub(r"\s+", " ", snip).strip()
+            hits.append(
+                SearchHit(
+                    session_id=r["session_id"],
+                    agent=r["agent"],
+                    title=r["title"],
+                    project=r["project"],
+                    model=r["model"],
+                    updated_at=r["updated_at"],
+                    turn_index=int(r["turn_index"]),
+                    role=r["role"],
+                    snippet=snip,
+                    score=1.0,
+                )
+            )
+            if len(hits) >= target:
+                break
+        return hits
 
     def _row_to_summary(self, r: sqlite3.Row) -> dict[str, Any]:
         usage = TokenUsage(

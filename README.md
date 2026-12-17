@@ -61,8 +61,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom blame 
 # 4. Distill a project's multi-agent history into AGENTS.md (zero LLM API cost)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom distill --project my-repo -o AGENTS.memory.md
 
-# 5. Full-text search across all agents (English FTS5 + CJK Chinese/Japanese/Korean)
+# 5. Full-text (FTS5 + CJK) or regex (-E / grep / rg) search across all 16 agents
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom search "redis lock"
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom grep -E "HTTP [45]\d\d" --role assistant --since 7d
 
 # 6. Generate a redacted, token-budgeted cross-agent handoff brief
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom handoff --latest --budget 1800
