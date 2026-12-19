@@ -432,8 +432,18 @@ details.think pre {{ margin: 6px 0 0; white-space: pre-wrap; word-break: break-w
 }}
 .model-row.clickable {{ cursor: pointer; padding: 3px 4px; border-radius: 6px; }}
 .model-row.clickable:hover {{ background: var(--surface-2); }}
-@media (max-width: 600px) {{
+.proj-row {{
+  display: grid; grid-template-columns: minmax(140px, 200px) minmax(60px, 1fr) minmax(370px, 410px);
+  align-items: center; gap: 12px; padding: 6px 6px; border-radius: 7px; font-size: 12px;
+  cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}}
+.proj-row:last-child {{ border-bottom: none; }}
+.proj-row:hover {{ background: var(--surface-2); }}
+.proj-meta {{ display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; justify-content: flex-end; font-family: var(--mono); font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }}
+@media (max-width: 960px) {{
   .model-row {{ grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) auto; gap: 6px; }}
+  .proj-row {{ grid-template-columns: 1fr; gap: 5px; }}
+  .proj-meta {{ justify-content: flex-start; flex-wrap: wrap; }}
 }}
 .bar-row {{
   display: grid; grid-template-columns: 112px minmax(0, 1fr) 82px;
@@ -842,6 +852,7 @@ const state = {{
   projectFilter: '',
   sinceFilter: '',
   analyticsSince: '',
+  analyticsProjectSort: 'cost',
   errorsOnly: false,
   pinnedOnly: false,
   tagFilter: '',
@@ -1092,6 +1103,66 @@ function demoApi(path) {{
       by_mcp_server: [],
       tools: Object.values(byTool).map(t => ({{ ...t, error_rate: t.calls ? t.errors / t.calls : 0 }})).sort((a, b) => b.calls - a.calls).slice(0, 12),
     }};
+  }}
+  if (u.pathname === '/api/projects') {{
+    const since = u.searchParams.get('since') || '';
+    const sortBy = u.searchParams.get('sort') || 'cost';
+    const cutoff = demoSinceCutoff(since);
+    let items;
+    if (!since && !DEMO._dirty && Array.isArray(DEMO.projects)) {{
+      items = DEMO.projects.map(p => ({{ ...p }}));
+    }} else {{
+      const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
+      const byP = {{}};
+      for (const s of rows) {{
+        const proj = s.project || '(unknown)';
+        const slot = byP[proj] || (byP[proj] = {{
+          project: proj, sessions: 0, turns: 0, tool_calls: 0, errors: 0,
+          total_tokens: 0, _cacheDenom: 0, _cacheRead: 0,
+          estimated_cost_usd: 0, cache_savings_usd: 0, agents: new Set(),
+          models: {{}}, files: new Set(), last_active: '',
+        }});
+        const uObj = s.usage || {{}};
+        slot.sessions += 1;
+        slot.turns += Number(s.turn_count || 0);
+        slot.tool_calls += Number(s.tool_call_count || 0);
+        slot.errors += Number(s.error_count || 0);
+        slot.total_tokens += Number(uObj.total_tokens || 0);
+        slot._cacheRead += Number(uObj.cache_read_tokens || 0);
+        slot._cacheDenom += Number(uObj.input_tokens || 0) + Number(uObj.cache_read_tokens || 0) + Number(uObj.cache_write_tokens || 0);
+        slot.estimated_cost_usd += Number(s.estimated_cost_usd || 0);
+        slot.cache_savings_usd += Number(s.cache_savings_usd || 0);
+        if (s.agent) slot.agents.add(s.agent);
+        if (s.model) slot.models[s.model] = (slot.models[s.model] || 0) + 1;
+        for (const f of (s.files_edited || [])) slot.files.add(f);
+        if ((s.updated_at || '') > slot.last_active) slot.last_active = s.updated_at || '';
+      }}
+      items = Object.values(byP).map(sl => ({{
+        project: sl.project,
+        sessions: sl.sessions,
+        turns: sl.turns,
+        tool_calls: sl.tool_calls,
+        errors: sl.errors,
+        total_tokens: sl.total_tokens,
+        cache_hit_ratio: sl._cacheDenom ? sl._cacheRead / sl._cacheDenom : 0,
+        estimated_cost_usd: Number(sl.estimated_cost_usd.toFixed(4)),
+        cache_savings_usd: Number(sl.cache_savings_usd.toFixed(4)),
+        agents: Array.from(sl.agents).sort(),
+        top_model: Object.entries(sl.models).sort((a, b) => b[1] - a[1])[0]?.[0] || '',
+        files_edited_count: sl.files.size,
+        last_active: sl.last_active,
+      }}));
+    }}
+    const sorters = {{
+      tokens: (a, b) => b.total_tokens - a.total_tokens || b.estimated_cost_usd - a.estimated_cost_usd,
+      sessions: (a, b) => b.sessions - a.sessions || b.estimated_cost_usd - a.estimated_cost_usd,
+      recent: (a, b) => String(b.last_active || '').localeCompare(String(a.last_active || '')),
+      errors: (a, b) => b.errors - a.errors || b.estimated_cost_usd - a.estimated_cost_usd,
+      savings: (a, b) => b.cache_savings_usd - a.cache_savings_usd || b.total_tokens - a.total_tokens,
+      cost: (a, b) => b.estimated_cost_usd - a.estimated_cost_usd || b.sessions - a.sessions,
+    }};
+    items.sort(sorters[sortBy] || sorters.cost);
+    return items.slice(0, Number(u.searchParams.get('limit') || 30));
   }}
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
@@ -1767,12 +1838,15 @@ async function renderAnalytics() {{
   document.getElementById('btn-stats').classList.add('active');
   const sinceQ = state.analyticsSince ? `?since=${{encodeURIComponent(state.analyticsSince)}}` : '';
   const wasteQ = state.analyticsSince ? `?limit=6&since=${{encodeURIComponent(state.analyticsSince)}}` : '?limit=6';
-  const [data, guard, waste, audit, toolsTel] = await Promise.all([
+  const projParams = new URLSearchParams({{ sort: state.analyticsProjectSort || 'cost', limit: '12' }});
+  if (state.analyticsSince) projParams.set('since', state.analyticsSince);
+  const [data, guard, waste, audit, toolsTel, projectsList] = await Promise.all([
     apiGet('/api/stats' + sinceQ),
     apiGet('/api/guard'),
     apiGet('/api/waste' + wasteQ),
     apiGet('/api/audit' + sinceQ),
     apiGet('/api/tools' + sinceQ),
+    apiGet('/api/projects?' + projParams.toString()),
   ]);
   state.stats = data;
   state.guard = guard;
@@ -1874,6 +1948,57 @@ async function renderAnalytics() {{
           </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}}
       </div>
     </div>
+    <div class="card" id="projects-card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <h3 style="margin:0">Project Portfolio (Click to Filter)</h3>
+          <span class="tc-kind">${{(projectsList || []).length}} project(s)</span>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
+          ${{[['cost', 'Spend'], ['savings', 'Saved'], ['tokens', 'Tokens'], ['sessions', 'Sessions'], ['errors', 'Errors'], ['recent', 'Recent']].map(([val, lbl]) => `<button type="button" class="tab-btn ${{state.analyticsProjectSort===val?'active':''}}" data-proj-sort="${{val}}">${{lbl}}</button>`).join('')}}
+        </div>
+      </div>
+      ${{(() => {{
+        const pList = projectsList || [];
+        if (!pList.length) return '<div style="font-size:12px;color:var(--muted)">No project telemetry indexed yet.</div>';
+        const metricVal = p => {{
+          const s = state.analyticsProjectSort || 'cost';
+          if (s === 'tokens') return Number(p.total_tokens || 0);
+          if (s === 'sessions') return Number(p.sessions || 0);
+          if (s === 'errors') return Number(p.errors || 0);
+          if (s === 'savings') return Number(p.cache_savings_usd || 0);
+          return Number(p.estimated_cost_usd || 0);
+        }};
+        const maxM = Math.max(0.0001, ...pList.map(metricVal));
+        return pList.map(p => {{
+          const pct = state.analyticsProjectSort === 'recent' ? 100 : Math.max(3, (metricVal(p) / maxM) * 100);
+          const agDots = (p.agents || []).slice(0, 4).map(ag => `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${{agentColor(ag)}}" title="${{esc(ag)}}"></span>`).join('');
+          const cachePct = Math.round((p.cache_hit_ratio || 0) * 100);
+          const errTag = (p.errors || 0) > 0 ? `<span style="color:var(--warn)">${{p.errors}} err</span>` : `<span style="color:var(--ok)">0 err</span>`;
+          const savTag = (p.cache_savings_usd || 0) >= 0.005 ? `<span style="color:var(--ok)">saved $${{Number(p.cache_savings_usd).toFixed(2)}}</span>` : '';
+          return `
+            <div class="proj-row" data-filter-proj="${{esc(p.project)}}" title="Click to filter sidebar to ${{esc(p.project)}}">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                  <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(p.project)}}</strong>
+                  <span style="display:inline-flex;gap:3px;flex-shrink:0">${{agDots}}</span>
+                </div>
+                <div style="font-family:var(--mono);font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{esc(p.top_model || (p.agents || []).join(', '))}} · ${{(p.last_active || '').slice(0, 10) || 'n/a'}}</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${{pct.toFixed(1)}}%;background:${{state.analyticsProjectSort==='savings'?'var(--ok)':state.analyticsProjectSort==='errors'?'var(--warn)':'var(--accent)'}}"></div></div>
+              <div class="proj-meta">
+                <span>${{p.sessions}} sess</span>
+                <span>${{fmtTok(p.total_tokens || 0)}}</span>
+                <span>${{cachePct}}% cache</span>
+                <strong>$${{Number(p.estimated_cost_usd || 0).toFixed(2)}}</strong>
+                ${{savTag}}
+                ${{errTag}}
+                <button type="button" class="btn" style="padding:2px 7px;font-size:11px" data-proj-distill="${{esc(p.project)}}" title="Distill AGENTS.md for ${{esc(p.project)}}">Distill</button>
+              </div>
+            </div>`;
+        }}).join('');
+      }})()}}
+    </div>
     <div class="card" id="models-card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
         <h3 style="margin:0">Spend &amp; Tokens by Model</h3>
@@ -1958,6 +2083,23 @@ async function renderAnalytics() {{
   pane.querySelectorAll('[data-an-since]').forEach(btn => btn.addEventListener('click', () => {{
     state.analyticsSince = btn.dataset.anSince;
     renderAnalytics();
+  }}));
+  pane.querySelectorAll('[data-proj-sort]').forEach(btn => btn.addEventListener('click', () => {{
+    state.analyticsProjectSort = btn.dataset.projSort;
+    renderAnalytics();
+  }}));
+  pane.querySelectorAll('[data-proj-distill]').forEach(btn => btn.addEventListener('click', ev => {{
+    ev.stopPropagation();
+    openDistillModal(btn.dataset.projDistill);
+  }}));
+  pane.querySelectorAll('[data-filter-proj]').forEach(row => row.addEventListener('click', async () => {{
+    const proj = row.dataset.filterProj;
+    state.projectFilter = proj;
+    const sel = document.getElementById('project-select');
+    if (sel) sel.value = proj;
+    await refreshList();
+    const target = state.sessions.find(s => (s.project || '(unknown)') === proj);
+    if (target) await selectSession(target.id);
   }}));
   const csvBtn = document.getElementById('btn-export-csv');
   if (csvBtn) csvBtn.addEventListener('click', downloadAnalyticsCsv);

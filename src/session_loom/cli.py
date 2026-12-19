@@ -167,7 +167,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp_exp.add_argument("session_id", nargs="?", default=None, help="Session ID or prefix (omit when using --all).")
     sp_exp.add_argument("-o", "--output", type=Path, required=True, help="Output file path (.html/.md/.json) or directory (with --all).")
-    sp_exp.add_argument("--all", dest="export_all", action="store_true", help="Bulk-export matching sessions into a directory with INDEX.md.")
+    sp_exp.add_argument("--all", dest="export_all", action="store_true", help="Bulk-export matching sessions into a directory with INDEX.md (and searchable index.html gallery for --format html).")
     sp_exp.add_argument("--format", choices=("markdown", "md", "json", "html"), default="markdown", help="Format for --all bulk export (default: markdown).")
     sp_exp.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None, help="Filter --all by agent.")
     sp_exp.add_argument("--project", default=None, help="Filter --all by project.")
@@ -730,9 +730,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.json:
                     print(json.dumps(rep, indent=2, ensure_ascii=False))
                 else:
+                    extra = f", gallery: {rep['gallery_path']}" if rep.get("gallery_path") else ""
                     print(
                         f"Exported {rep['exported_sessions']} session(s) across {rep['projects']} project(s) "
-                        f"to {rep['output_dir']} (index: {rep['index_path']})"
+                        f"to {rep['output_dir']} (index: {rep['index_path']}{extra})"
                     )
                 return 0
             if not args.session_id:

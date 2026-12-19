@@ -1355,3 +1355,38 @@ def test_project_portfolio_mcp_and_doctor_vacuum(tmp_path: Path) -> None:
         assert isinstance(doc["compaction"], dict)
         assert doc["compaction"]["after_bytes"] > 0
         assert "Compacted:" in format_doctor_text(doc)
+
+
+def test_html_gallery_bulk_export_and_demo_projects_card(tmp_path: Path) -> None:
+    from session_loom.exporter import export_collection
+
+    with SessionStore(tmp_path / "gallery.db") as store:
+        samples = build_sample_sessions()
+        samples[0].title = "Incident </script><script>alert(1)</script> sk-ant-api03-secretvalue1234567890"
+        for s in samples:
+            store.upsert_session(s)
+        store.set_annotation(samples[0].id, pinned=True, tags=["incident", "redis"], note="pinned")
+        store._conn.commit()
+
+        out_dir = tmp_path / "replay-gallery"
+        rep = export_collection(store, out_dir, fmt="html", redact=True)
+        assert rep["exported_sessions"] == len(samples)
+        assert rep["projects"] >= 4
+        assert "gallery_path" in rep
+        gallery_file = Path(rep["gallery_path"])
+        assert gallery_file.is_file()
+        assert (out_dir / "INDEX.md").is_file()
+
+        html_text = gallery_file.read_text(encoding="utf-8")
+        assert "Session Loom Archive Gallery" in html_text
+        assert "</script><script>alert(1)</script>" not in html_text
+        assert "sk-ant-api03-secretvalue1234567890" not in html_text
+        # Every linked .html replay must exist on disk
+        html_files = [p for p in out_dir.rglob("*.html") if p.name != "index.html"]
+        assert len(html_files) == len(samples)
+
+    demo_out = generate_demo_html(tmp_path / "demo" / "index.html")
+    demo_html = demo_out.read_text(encoding="utf-8")
+    assert 'id="projects-card"' in demo_html
+    assert '"projects":' in demo_html
+

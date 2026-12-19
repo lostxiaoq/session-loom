@@ -196,13 +196,20 @@ def export_collection(
             {
                 "id": sess.id,
                 "agent": sess.agent,
+                "project": sess.project or "(unknown)",
+                "model": sess.model,
                 "title": redact_text(sess.title, anonymize_home=True).text if redact else sess.title,
                 "updated_at": sess.updated_at,
                 "pinned": ann["pinned"],
                 "tags": ann["tags"],
                 "rel_path": rel_path.as_posix(),
+                "turn_count": sess.turn_count,
+                "tool_call_count": sess.tool_call_count,
+                "error_count": sess.error_count,
                 "total_tokens": sess.usage.total_tokens,
+                "cache_hit_ratio": round(sess.usage.cache_hit_ratio, 4),
                 "estimated_cost_usd": round(sess.estimated_cost_usd, 4),
+                "cache_savings_usd": round(estimate_cache_savings_usd(sess.model, sess.usage), 4),
             }
         )
 
@@ -229,13 +236,206 @@ def export_collection(
     index_path = output_dir / "INDEX.md"
     index_path.write_text("\n".join(moc_lines), encoding="utf-8")
 
-    return {
+    result: dict[str, Any] = {
         "output_dir": str(output_dir),
         "index_path": str(index_path),
         "format": fmt,
         "exported_sessions": exported,
         "projects": len(by_project),
     }
+    if fmt == "html":
+        flat_entries = [e for proj_list in by_project.values() for e in proj_list]
+        flat_entries.sort(key=lambda e: (not e["pinned"], e["updated_at"] or ""), reverse=False)
+        flat_entries.sort(key=lambda e: e["updated_at"] or "", reverse=True)
+        flat_entries.sort(key=lambda e: not e["pinned"])
+        gallery_path = output_dir / "index.html"
+        gallery_path.write_text(_render_html_gallery(flat_entries, len(by_project)), encoding="utf-8")
+        result["gallery_path"] = str(gallery_path)
+
+    return result
+
+
+def _render_html_gallery(entries: list[dict[str, Any]], project_count: int) -> str:
+    """Render a zero-dependency, searchable static HTML gallery linking all exported replays."""
+    total_tokens = sum(int(e.get("total_tokens") or 0) for e in entries)
+    total_cost = round(sum(float(e.get("estimated_cost_usd") or 0.0) for e in entries), 2)
+    total_saved = round(sum(float(e.get("cache_savings_usd") or 0.0) for e in entries), 2)
+    payload_json = (
+        json.dumps(
+            {
+                "sessions": entries,
+                "projects": project_count,
+                "total_tokens": total_tokens,
+                "total_cost_usd": total_cost,
+                "total_cache_savings_usd": total_saved,
+            },
+            ensure_ascii=False,
+        )
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Session Loom Archive Gallery ({len(entries)} sessions)</title>
+<style>
+  :root {{
+    --bg:#0d1117; --surface:#151b23; --surface-2:#1d2530; --border:#2a3342;
+    --text:#e6edf3; --text-2:#c4cfdb; --muted:#8b949e; --accent:#58a6ff;
+    --ok:#3fb950; --warn:#d29922; --err:#f85149;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }}
+  [data-theme="light"] {{
+    --bg:#f6f5f1; --surface:#ffffff; --surface-2:#f0eee8; --border:#dcd8ce;
+    --text:#1c1f24; --text-2:#374151; --muted:#6b7280; --accent:#1d64d8;
+    --ok:#15803d; --warn:#b45309; --err:#b91c1c;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.5; }}
+  .wrap {{ max-width: 1080px; margin: 0 auto; padding: 24px 18px 56px; }}
+  .top {{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; }}
+  h1 {{ margin:0; font-size:22px; letter-spacing:-.02em; }}
+  .sub {{ font-size:13px; color:var(--muted); margin-top:4px; }}
+  .btn {{ background:var(--surface-2); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:6px 12px; font-size:12.5px; cursor:pointer; font-family:var(--sans); }}
+  .btn:hover {{ border-color:var(--accent); }}
+  .kpis {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:16px; }}
+  .kpi {{ background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 14px; }}
+  .kpi .k {{ font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }}
+  .kpi .v {{ font-size:20px; font-weight:700; font-family:var(--mono); font-variant-numeric:tabular-nums; margin-top:2px; }}
+  .controls {{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }}
+  .inp, .sel {{ background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 11px; font-size:13px; font-family:var(--sans); }}
+  .inp {{ flex:1; min-width:200px; }}
+  .chips {{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }}
+  .chip {{ background:var(--surface); color:var(--text-2); border:1px solid var(--border); border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; }}
+  .chip.active {{ background:var(--accent); color:#fff; border-color:var(--accent); }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap:12px; }}
+  .card {{ display:flex; flex-direction:column; gap:8px; text-decoration:none; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 15px; transition:border-color .15s, transform .15s; }}
+  .card:hover {{ border-color:var(--accent); transform:translateY(-1px); }}
+  .card-head {{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11.5px; }}
+  .pill {{ display:inline-flex; align-items:center; padding:2px 7px; border-radius:999px; font-family:var(--mono); font-size:10.5px; font-weight:600; color:#fff; }}
+  .proj {{ font-family:var(--mono); font-size:11px; color:var(--muted); background:var(--surface-2); padding:2px 7px; border-radius:6px; border:1px solid var(--border); }}
+  .title {{ font-weight:600; font-size:14.5px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }}
+  .tags {{ display:flex; gap:5px; flex-wrap:wrap; }}
+  .tag {{ font-family:var(--mono); font-size:10.5px; color:var(--accent); background:var(--surface-2); padding:1px 6px; border-radius:5px; }}
+  .meta {{ margin-top:auto; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-family:var(--mono); font-size:11px; color:var(--muted); padding-top:8px; border-top:1px solid var(--border); }}
+  .empty {{ text-align:center; padding:48px 16px; color:var(--muted); background:var(--surface); border:1px dashed var(--border); border-radius:10px; }}
+  footer {{ margin-top:28px; text-align:center; font-size:12px; color:var(--muted); }}
+  footer a {{ color:var(--accent); text-decoration:none; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Session Loom Archive Gallery</h1>
+      <div class="sub">Offline, secret-redacted multi-agent coding replay archive · zero external dependencies.</div>
+    </div>
+    <button type="button" class="btn" id="btn-theme">Light Theme</button>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="controls">
+    <input type="search" id="q" class="inp" placeholder="Search title, project, agent, tag…" />
+    <select id="proj-sel" class="sel"><option value="">All projects</option></select>
+    <select id="sort-sel" class="sel">
+      <option value="recent">Sort: Most Recent</option>
+      <option value="cost">Sort: Highest Spend</option>
+      <option value="savings">Sort: Cache Saved</option>
+      <option value="tokens">Sort: Most Tokens</option>
+      <option value="errors">Sort: Most Errors</option>
+    </select>
+  </div>
+  <div class="chips" id="agent-chips"></div>
+  <div class="grid" id="grid"></div>
+  <footer>Generated locally by <a href="https://github.com/lostxiaoq/session-loom" target="_blank" rel="noopener">session-loom</a></footer>
+</div>
+<script>
+const DATA = {payload_json};
+const COLORS = {{ claude:'#d97757', codex:'#10a37f', antigravity:'#4285f4', gemini:'#1a73e8', pi:'#8b5cf6', opencode:'#06b6d4', hermes:'#ec4899', cursor:'#f59e0b', cline:'#22c55e', aider:'#f97316', copilot:'#6366f1', continue:'#14b8a6', roo:'#a855f7', kilo:'#ef4444', goose:'#eab308', crush:'#f43f5e' }};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
+const fmtTok = n => n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : String(n||0);
+let agentFilter = '';
+
+document.getElementById('kpis').innerHTML = [
+  ['Sessions', DATA.sessions.length],
+  ['Projects', DATA.projects],
+  ['Total Tokens', fmtTok(DATA.total_tokens)],
+  ['Est. Spend', '$' + Number(DATA.total_cost_usd || 0).toFixed(2)],
+  ['Cache Saved', '$' + Number(DATA.total_cache_savings_usd || 0).toFixed(2), 'var(--ok)'],
+].map(([k, v, col]) => `<div class="kpi"><div class="k">${{k}}</div><div class="v"${{col ? ` style="color:${{col}}"` : ''}}>${{v}}</div></div>`).join('');
+
+const projs = Array.from(new Set(DATA.sessions.map(s => s.project || '(unknown)'))).sort();
+const projSel = document.getElementById('proj-sel');
+for (const p of projs) {{ const o = document.createElement('option'); o.value = p; o.textContent = p; projSel.appendChild(o); }}
+
+const agents = Array.from(new Set(DATA.sessions.map(s => s.agent))).sort();
+const chipsBox = document.getElementById('agent-chips');
+function renderChips() {{
+  chipsBox.innerHTML = [`<button type="button" class="chip ${{!agentFilter?'active':''}}" data-ag="">All (${{DATA.sessions.length}})</button>`]
+    .concat(agents.map(a => `<button type="button" class="chip ${{agentFilter===a?'active':''}}" data-ag="${{esc(a)}}">${{esc(a)}} (${{DATA.sessions.filter(s => s.agent===a).length}})</button>`))
+    .join('');
+  chipsBox.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {{ agentFilter = b.dataset.ag; renderChips(); render(); }}));
+}}
+
+function render() {{
+  const q = (document.getElementById('q').value || '').trim().toLowerCase();
+  const proj = projSel.value;
+  const sort = document.getElementById('sort-sel').value;
+  let list = DATA.sessions.filter(s => {{
+    if (agentFilter && s.agent !== agentFilter) return false;
+    if (proj && (s.project || '(unknown)') !== proj) return false;
+    if (q && !`${{s.title}} ${{s.project}} ${{s.agent}} ${{s.id}} ${{(s.tags||[]).join(' ')}}`.toLowerCase().includes(q)) return false;
+    return true;
+  }});
+  const cmp = {{
+    cost: (a, b) => (b.estimated_cost_usd||0) - (a.estimated_cost_usd||0),
+    savings: (a, b) => (b.cache_savings_usd||0) - (a.cache_savings_usd||0),
+    tokens: (a, b) => (b.total_tokens||0) - (a.total_tokens||0),
+    errors: (a, b) => (b.error_count||0) - (a.error_count||0),
+    recent: (a, b) => String(b.updated_at||'').localeCompare(String(a.updated_at||'')),
+  }}[sort];
+  list.sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || cmp(a, b));
+  const grid = document.getElementById('grid');
+  if (!list.length) {{ grid.innerHTML = '<div class="empty">No matching sessions in this archive.</div>'; return; }}
+  grid.innerHTML = list.map(s => {{
+    const tags = (s.tags || []).map(t => `<span class="tag">#${{esc(t)}}</span>`).join('');
+    const err = (s.error_count || 0) > 0 ? `<span style="color:var(--warn)">${{s.error_count}} err</span>` : '';
+    const sav = (s.cache_savings_usd || 0) >= 0.005 ? `<span style="color:var(--ok)">saved $${{Number(s.cache_savings_usd).toFixed(2)}}</span>` : '';
+    return `<a class="card" href="${{esc(s.rel_path)}}">
+      <div class="card-head">
+        ${{s.pinned ? '<span style="color:var(--warn)">★</span>' : ''}}
+        <span class="pill" style="background:${{COLORS[s.agent] || '#64748b'}}">${{esc(s.agent)}}</span>
+        <span class="proj">${{esc(s.project || '(unknown)')}}</span>
+        ${{err}}
+      </div>
+      <div class="title">${{esc(s.title || s.id)}}</div>
+      ${{tags ? `<div class="tags">${{tags}}</div>` : ''}}
+      <div class="meta">
+        <span>${{(s.updated_at || '').slice(0, 10) || 'n/a'}} · ${{s.turn_count || 0}} turns</span>
+        <span>${{fmtTok(s.total_tokens || 0)}} · $${{Number(s.estimated_cost_usd || 0).toFixed(2)}} ${{sav}}</span>
+      </div>
+    </a>`;
+  }}).join('');
+}}
+
+document.getElementById('q').addEventListener('input', render);
+projSel.addEventListener('change', render);
+document.getElementById('sort-sel').addEventListener('change', render);
+const themeBtn = document.getElementById('btn-theme');
+themeBtn.addEventListener('click', () => {{
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
+  themeBtn.textContent = isLight ? 'Light Theme' : 'Dark Theme';
+}});
+renderChips();
+render();
+</script>
+</body>
+</html>
+"""
 
 
 def export_standalone_html(session: Session, *, redact: bool = True) -> str:

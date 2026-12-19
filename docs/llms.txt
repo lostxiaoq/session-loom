@@ -37,7 +37,7 @@
 - `session-loom distill --project <name>`: Deterministically generate `AGENTS.md` / `CLAUDE.md` project memory (zero LLM API cost).
 - `session-loom digest --days 1 --format slack` (alias `standup`): Daily standup or weekly engineering digest grouped by project.
 - `session-loom handoff --latest --budget 1800`: Token-budgeted, 16-pattern auto-redacted cross-agent handoff brief (Markdown/XML/JSON).
-- `session-loom export <id> -o replay.{html,md,json}` & `session-loom export --all -o ./vault/`: Export one session or bulk-export an Obsidian-ready folder with YAML frontmatter, tags, notes & `INDEX.md`.
+- `session-loom export <id> -o replay.{html,md,json}` & `session-loom export --all [--format html] -o ./vault/`: Export one session, bulk-export an Obsidian-ready folder with YAML frontmatter & `INDEX.md`, or generate a searchable offline static HTML replay gallery (`index.html` + individual replays).
 - `session-loom resume <id> --into codex --copy` (alias `teleport`): Native resume or cross-agent teleportation.
 - `session-loom diff <left> <right>` & `session-loom diagnose <id>`: Side-by-side comparison & Friction Radar (Grade A–D).
 - `session-loom card -o ai-coding-card.svg`: Shareable 1200x630 dark/light "AI Coding Footprint" SVG developer stats card.
