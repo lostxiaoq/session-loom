@@ -188,12 +188,14 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (15 total):
-- `search_sessions(query, agent?, project?, since?, limit?)` — FTS5 + CJK full-text search across all indexed agents
+Exposed MCP tools (17 total):
+- `search_sessions(query, agent?, project?, since?, role?, regex?, limit?)` — FTS5, CJK substring, and regex search across all 16 indexed agents with optional turn-role filtering
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)` — sessions sorted by recency, cost, tokens, or errors, with pinned & tag filters
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)` — pin/bookmark sessions, add/remove tags, and attach persistent personal notes
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)` — mine & rank high-signal reusable prompts across all 16 agents
 - `audit_session_secrets(agent?, project?, since?, limit?)` — scan local transcripts for plaintext credentials (returns masked previews only)
+- `search_agent_commands(query?, agent?, project?, since?, status?, limit?)` — search & deduplicate auto-redacted shell commands executed across all 16 agents (with run counts, success rates & latest error preview)
+- `get_tool_telemetry(agent?, project?, since?, failed_only?, limit?)` — aggregate tool call volumes, category mix, auto-detected MCP server rollups & failure rates
 - `get_waste_leaderboard(agent?, since?, limit?)` — top friction & token-burn hotspots across all agents
 - `blame_file(file, limit?)` — answer *"Why did this file change?"* across all coding agents
 - `generate_pr_notes(files?, branch?, project?, collapsible?)` — synthesize an auto-redacted GitHub PR "AI Context & Why" block
