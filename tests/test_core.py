@@ -1308,3 +1308,50 @@ def test_init_onboarding_dry_run_apply_and_idempotency(tmp_path: Path) -> None:
         assert second["archive"]["archived_new"] == 0
         assert second["archive"]["unchanged"] == 1
         assert second["mcp"]["status"] == "already_configured"
+
+
+def test_project_portfolio_mcp_and_doctor_vacuum(tmp_path: Path) -> None:
+    from session_loom.doctor import format_doctor_text, run_doctor
+    from session_loom.mcp_server import McpServer
+    from session_loom.projects import format_projects_text, list_project_portfolio
+
+    with SessionStore(tmp_path / "portfolio.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        items = list_project_portfolio(store, sort_by="cost")
+        assert len(items) >= 4
+        # payment-api has 2 sessions (claude + codex) and highest spend
+        assert items[0]["project"] == "payment-api"
+        assert items[0]["sessions"] == 2
+        assert items[0]["agents"] == ["claude", "codex"]
+        assert items[0]["cache_savings_usd"] > 0
+        assert items[0]["files_edited_count"] >= 2
+
+        by_err = list_project_portfolio(store, sort_by="errors")
+        assert by_err[0]["errors"] >= 1
+
+        tbl = format_projects_text(items)
+        assert "payment-api" in tbl
+        assert "Saved" in tbl
+
+        # 18th MCP tool: list_projects
+        srv = McpServer(store, auto_sync=False)
+        resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 18,
+                "method": "tools/call",
+                "params": {"name": "list_projects", "arguments": {"sort_by": "sessions"}},
+            }
+        )
+        assert resp is not None and not resp["result"]["isError"]
+        mcp_projs = json.loads(resp["result"]["content"][0]["text"])["projects"]
+        assert mcp_projs[0]["project"] == "payment-api"
+
+        # doctor --vacuum compacts cleanly and returns before/after byte metrics
+        doc = run_doctor(store, home=tmp_path / "empty-home", vault_dir=tmp_path / "v", vacuum=True)
+        assert isinstance(doc["compaction"], dict)
+        assert doc["compaction"]["after_bytes"] > 0
+        assert "Compacted:" in format_doctor_text(doc)

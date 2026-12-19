@@ -16,6 +16,7 @@ from .digest import build_digest, format_digest
 from .distill import blame_file, distill_project_memory
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
+from .projects import list_project_portfolio
 from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
@@ -289,6 +290,23 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "project": {"type": "string", "description": "Optional project name substring filter."},
                 "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
                 "failed_only": {"type": "boolean", "default": False, "description": "Return only tools with errors."},
+                "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
+            },
+        },
+    },
+    {
+        "name": "list_projects",
+        "description": "List all indexed coding projects/repositories across all 16 agents with session counts, spend, prompt-cache savings, cache hit rate, error counts, top model, and last-active timestamps.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["cost", "tokens", "sessions", "recent", "errors", "savings"],
+                    "default": "cost",
+                },
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
                 "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
             },
         },
@@ -598,6 +616,16 @@ class McpServer:
                 limit=int(args.get("limit") or 25),
             )
             return json.dumps(rep, indent=2, ensure_ascii=False)
+
+        if name == "list_projects":
+            items = list_project_portfolio(
+                self.store,
+                sort_by=str(args.get("sort_by") or "cost"),
+                agent=args.get("agent") or None,
+                since=args.get("since") or None,
+                limit=int(args.get("limit") or 25),
+            )
+            return json.dumps({"projects": items}, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 

@@ -251,6 +251,16 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     tools_txt = capsys.readouterr().out
     assert "Tool Calls:" in tools_txt
 
+    # projects (cross-agent project portfolio) + doctor --vacuum
+    assert main([*base, "projects", "--sort", "cost", "--json"]) == 0
+    proj_js = json.loads(capsys.readouterr().out)
+    assert proj_js[0]["project"] == "payment-api"
+    assert main([*base, "projects", "--sort", "sessions"]) == 0
+    assert "payment-api" in capsys.readouterr().out
+    assert main([*base, "doctor", "--vacuum", "--json"]) == 0
+    doc_vac = json.loads(capsys.readouterr().out)
+    assert isinstance(doc_vac["compaction"], dict)
+
     # init (dry-run JSON check — safe, never mutates real home)
     assert main([*base, "init", "--json"]) == 0
     init_js = json.loads(capsys.readouterr().out)

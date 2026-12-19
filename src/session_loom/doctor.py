@@ -1,4 +1,4 @@
-"""Environment self-diagnostics (`session-loom doctor`) across all 14 coding agents."""
+"""Environment self-diagnostics (`session-loom doctor`) across all 16 coding agents."""
 
 from __future__ import annotations
 
@@ -27,8 +27,10 @@ def run_doctor(
     *,
     home: Path | None = None,
     vault_dir: Path | None = None,
+    vacuum: bool = False,
 ) -> dict[str, Any]:
-    """Inspect all 14 supported agent paths, index DB health, vault count, and retention risk."""
+    """Inspect all 16 supported agent paths, index DB health, vault count, and retention risk."""
+    compact_info: dict[str, int] | None = store.compact() if vacuum else None
     roots = default_agent_roots(home)
     discovered_by_agent: dict[str, int] = {a: 0 for a in SUPPORTED_AGENTS}
     for src in discover_sources(home=home):
@@ -62,6 +64,7 @@ def run_doctor(
         "platform": sys.platform,
         "db_path": str(store.db_path),
         "db_size_bytes": db_size,
+        "compaction": compact_info,
         "vault_dir": str(vdir),
         "vault_archived_count": guard.vault_archived_count,
         "detected_agents": [a["agent"] for a in agents_report if a["sources_found"] > 0],
@@ -77,10 +80,20 @@ def format_doctor_text(report: dict[str, Any]) -> str:
     lines = [
         f"session-loom doctor  v{report['version']}  (Python {report['python']} on {report['platform']})",
         f"Index DB: {short(report['db_path'])} ({_fmt_bytes(report['db_size_bytes'])})",
-        f"Vault:    {short(report['vault_dir'])} ({report['vault_archived_count']} archived session(s))",
-        "",
-        "Detected Coding Agents:",
     ]
+    comp = report.get("compaction")
+    if isinstance(comp, dict):
+        lines.append(
+            f"Compacted: {_fmt_bytes(comp['before_bytes'])} -> {_fmt_bytes(comp['after_bytes'])} "
+            f"(reclaimed {_fmt_bytes(comp['reclaimed_bytes'])})"
+        )
+    lines.extend(
+        [
+            f"Vault:    {short(report['vault_dir'])} ({report['vault_archived_count']} archived session(s))",
+            "",
+            "Detected Coding Agents:",
+        ]
+    )
     for a in report["agents"]:
         mark = "✓" if a["sources_found"] > 0 else "·"
         lines.append(

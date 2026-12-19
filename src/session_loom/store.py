@@ -118,6 +118,20 @@ class SessionStore:
     def close(self) -> None:
         self._conn.close()
 
+    def compact(self) -> dict[str, int]:
+        """Run SQLite optimize, WAL truncate checkpoint & VACUUM to reclaim unused space."""
+        before = self.db_path.stat().st_size if self.db_path.exists() else 0
+        self._conn.commit()
+        self._conn.execute("PRAGMA optimize")
+        self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self._conn.execute("VACUUM")
+        after = self.db_path.stat().st_size if self.db_path.exists() else 0
+        return {
+            "before_bytes": before,
+            "after_bytes": after,
+            "reclaimed_bytes": max(0, before - after),
+        }
+
     def __enter__(self) -> SessionStore:
         return self
 

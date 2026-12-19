@@ -32,6 +32,7 @@ from .mcp_server import McpServer
 from .onboarding import format_init_text, run_init
 from .parsers import SUPPORTED_AGENTS
 from .pr_notes import detect_git_context, generate_pr_notes
+from .projects import PROJECT_SORT_CHOICES, format_projects_text, list_project_portfolio
 from .prompts import extract_prompts, format_prompts_markdown
 from .redactor import redact_str
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
@@ -222,6 +223,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp_stats.add_argument("--json", action="store_true")
 
+    # projects (cross-agent project portfolio table)
+    sp_proj = sub.add_parser(
+        "projects",
+        help="Show cross-agent project portfolio with spend, cache savings, cache hit, errors & active agents.",
+    )
+    sp_proj.add_argument("--sort", choices=PROJECT_SORT_CHOICES, default="cost")
+    sp_proj.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_proj.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
+    sp_proj.add_argument("--limit", type=int, default=30)
+    sp_proj.add_argument("--json", action="store_true")
+
     # top (terminal spend, token, cache & friction dashboard)
     sp_top = sub.add_parser(
         "top",
@@ -319,7 +331,12 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor
     sp_doc = sub.add_parser(
         "doctor",
-        help="Check all 10 local coding agent paths, index DB health, vault count & 30-day retention status.",
+        help="Check all 16 local coding agent paths, index DB health, vault count & 30-day retention status.",
+    )
+    sp_doc.add_argument(
+        "--vacuum",
+        action="store_true",
+        help="Optimize & VACUUM the local SQLite index database to reclaim unused disk space.",
     )
     sp_doc.add_argument("--json", action="store_true")
 
@@ -985,7 +1002,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "doctor":
             _ensure_indexed(store, no_sync=args.no_sync)
-            rep = run_doctor(store)
+            rep = run_doctor(store, vacuum=args.vacuum)
             if args.json:
                 print(json.dumps(rep, indent=2, ensure_ascii=False))
             else:
@@ -1138,6 +1155,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 tags_disp = " ".join(f"#{t}" for t in res["tags"]) or "(none)"
                 print(f"{res['session_id']}  tags: {tags_disp}" + (f"  note: {res['note']}" if res["note"] else ""))
+            return 0
+
+        if args.command == "projects":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            items = list_project_portfolio(
+                store,
+                sort_by=args.sort,
+                agent=args.agent,
+                since=args.since,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(items, indent=2, ensure_ascii=False))
+            else:
+                print(format_projects_text(items))
             return 0
 
         if args.command == "top":

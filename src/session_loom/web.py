@@ -24,6 +24,7 @@ from .exporter import export_json, export_markdown, export_standalone_html, reda
 from .handoff import generate_handoff
 from .pr_notes import generate_pr_notes
 from .pricing import estimate_cache_savings_usd
+from .projects import list_project_portfolio
 from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
@@ -227,6 +228,22 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         project=project,
                         since=since,
                         failed_only=failed_only,
+                        limit=min(limit, 100),
+                    )
+                )
+                return
+
+            if path == "/api/projects":
+                sort_by = (qs.get("sort") or ["cost"])[0]
+                agent = (qs.get("agent") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                limit = int((qs.get("limit") or ["30"])[0])
+                self._send_json(
+                    list_project_portfolio(
+                        store,
+                        sort_by=sort_by,
+                        agent=agent,
+                        since=since,
                         limit=min(limit, 100),
                     )
                 )
