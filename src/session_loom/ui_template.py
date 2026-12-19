@@ -284,15 +284,31 @@ button:disabled {{ opacity: 0.5; cursor: not-allowed; }}
 /* Main Pane */
 .main {{ overflow-y: auto; padding: 20px 26px 56px; min-height: 0; min-width: 0; }}
 .detail-head {{ border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }}
-.detail-top {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }}
-.detail-title {{
-  margin: 6px 0 4px; font-size: 20px; font-weight: 700; font-style: normal;
-  letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; min-width: 0;
+.detail-top {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }}
+.detail-id-row {{ display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }}
+.detail-actions {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+.export-wrap {{ position: relative; display: inline-flex; }}
+.export-menu {{
+  display: none; position: absolute; right: 0; top: calc(100% + 5px); z-index: 35;
+  min-width: 215px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 9px; padding: 5px; box-shadow: var(--shadow);
 }}
-.detail-sub {{ font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }}
+.export-menu.open {{ display: flex; flex-direction: column; gap: 2px; }}
+.export-opt {{
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; text-align: left; background: transparent; border: 0; color: var(--text);
+  font-size: 12px; padding: 7px 9px; border-radius: 6px; cursor: pointer;
+}}
+.export-opt:hover {{ background: var(--surface-2); }}
+.export-opt span {{ font-family: var(--mono); font-size: 10.5px; color: var(--muted); }}
+.detail-title {{
+  margin: 8px 0 4px; font-size: 20px; font-weight: 700; font-style: normal;
+  letter-spacing: -0.02em; line-height: 1.28; overflow-wrap: anywhere; min-width: 0;
+}}
+.detail-sub {{ font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; gap: 6px 14px; flex-wrap: wrap; }}
 .kpi-grid {{
   display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
-  gap: 8px; margin: 14px 0;
+  gap: 8px; margin: 10px 0;
 }}
 .kpi {{
   background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
@@ -1460,26 +1476,32 @@ function renderSessionDetail() {{
   pane.innerHTML = `
     <div class="detail-head">
       <div class="detail-top">
-        <div style="min-width:0;flex:1">
+        <div class="detail-id-row">
           <span class="agent-tag" style="background:${{agentColor(s.agent)}}">${{esc(s.agent)}}</span>
-          <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-left:8px">${{esc(s.id)}}</span>
-          <h1 class="detail-title">${{esc(s.title)}}</h1>
-          <div class="detail-sub">
-            <span>Project: <strong>${{esc(s.project)}}</strong></span>
-            ${{s.git_branch ? `<span>Branch: <strong>${{esc(s.git_branch)}}</strong></span>` : ''}}
-            ${{s.model ? `<span>Model: <strong>${{esc(s.model)}}</strong></span>` : ''}}
-            ${{s.cwd ? `<span>CWD: ${{esc(s.cwd)}}</span>` : ''}}
-          </div>
+          <span style="font-family:var(--mono);font-size:11.5px;color:var(--muted)">${{esc(s.id)}}</span>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="detail-actions">
           <button class="btn ${{s.pinned ? 'pinned-btn' : ''}}" id="btn-pin-session" title="Pin / bookmark session (s)">${{s.pinned ? '★ Pinned' : '☆ Pin'}}</button>
-          <button class="btn primary" id="btn-open-handoff">Handoff Brief (h)</button>
+          <button class="btn primary" id="btn-open-handoff" title="Generate auto-redacted cross-agent handoff brief (h)">Handoff (h)</button>
           <button class="btn" id="btn-open-pr-notes" title="Generate ready-to-paste GitHub PR 'Why' notes (p)">PR Notes (p)</button>
           <button class="btn" id="btn-copy-resume" title="Copy native resume or teleport command (r)">Resume (r)</button>
-          <button class="btn" id="btn-export-html">Export HTML (e)</button>
-          <button class="btn" id="btn-export-md">Export .md</button>
-          <button class="btn" id="btn-export-json">Export .json</button>
+          <div class="export-wrap" id="export-menu-wrap">
+            <button type="button" class="btn" id="btn-export-menu" aria-haspopup="menu" aria-expanded="false">Export ▾</button>
+            <div class="export-menu" id="export-menu" role="menu">
+              <button type="button" class="export-opt" id="btn-export-html" role="menuitem">Standalone HTML Replay <span>.html · e</span></button>
+              <button type="button" class="export-opt" id="btn-export-md" role="menuitem">Obsidian Markdown <span>.md</span></button>
+              <button type="button" class="export-opt" id="btn-export-json" role="menuitem">Redacted JSON <span>.json</span></button>
+              <button type="button" class="export-opt" id="btn-copy-deeplink" role="menuitem">Copy Deep Link <span>#url</span></button>
+            </div>
+          </div>
         </div>
+      </div>
+      <h1 class="detail-title">${{esc(s.title)}}</h1>
+      <div class="detail-sub">
+        <span>Project: <strong>${{esc(s.project)}}</strong></span>
+        ${{s.git_branch ? `<span>Branch: <strong>${{esc(s.git_branch)}}</strong></span>` : ''}}
+        ${{s.model ? `<span>Model: <strong>${{esc(s.model)}}</strong></span>` : ''}}
+        ${{s.cwd ? `<span>CWD: ${{esc(s.cwd)}}</span>` : ''}}
       </div>
       <div class="kpi-grid">
         <div class="kpi"><div class="k">Turns</div><div class="v">${{s.turn_count}}</div></div>
@@ -1589,9 +1611,33 @@ function renderSessionDetail() {{
   document.getElementById('btn-open-handoff').addEventListener('click', openHandoffModal);
   document.getElementById('btn-open-pr-notes').addEventListener('click', openPrNotesModal);
   document.getElementById('btn-copy-resume').addEventListener('click', copyResumeCommand);
-  document.getElementById('btn-export-html').addEventListener('click', downloadReplayHtml);
-  document.getElementById('btn-export-md').addEventListener('click', downloadMarkdown);
-  document.getElementById('btn-export-json').addEventListener('click', downloadJson);
+  const expBtn = document.getElementById('btn-export-menu');
+  const expMenu = document.getElementById('export-menu');
+  const closeExpMenu = () => {{
+    if (expMenu) expMenu.classList.remove('open');
+    if (expBtn) expBtn.setAttribute('aria-expanded', 'false');
+  }};
+  if (expBtn && expMenu) {{
+    expBtn.addEventListener('click', e => {{
+      e.stopPropagation();
+      const willOpen = !expMenu.classList.contains('open');
+      expMenu.classList.toggle('open', willOpen);
+      expBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }});
+  }}
+  document.getElementById('btn-export-html').addEventListener('click', () => {{ closeExpMenu(); downloadReplayHtml(); }});
+  document.getElementById('btn-export-md').addEventListener('click', () => {{ closeExpMenu(); downloadMarkdown(); }});
+  document.getElementById('btn-export-json').addEventListener('click', () => {{ closeExpMenu(); downloadJson(); }});
+  const dlBtn = document.getElementById('btn-copy-deeplink');
+  if (dlBtn) dlBtn.addEventListener('click', () => {{
+    closeExpMenu();
+    if (navigator.clipboard) navigator.clipboard.writeText(window.location.href).catch(() => {{}});
+    if (expBtn) {{
+      const prev = expBtn.textContent;
+      expBtn.textContent = 'Link Copied ✓';
+      setTimeout(() => {{ expBtn.textContent = prev; }}, 1400);
+    }}
+  }});
   const toggleDetBtn = document.getElementById('btn-toggle-details');
   if (toggleDetBtn) {{
     let expandedAll = false;
@@ -2320,6 +2366,14 @@ async function boot() {{
   }}
 }}
 window.addEventListener('hashchange', () => {{ applyHashRoute(); }});
+document.addEventListener('click', () => {{
+  const m = document.getElementById('export-menu');
+  const b = document.getElementById('btn-export-menu');
+  if (m && m.classList.contains('open')) {{
+    m.classList.remove('open');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }}
+}});
 
 let searchTimer = null;
 document.getElementById('global-search').addEventListener('input', e => {{

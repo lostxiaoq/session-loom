@@ -385,7 +385,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "note": "Root cause: SET NX without fencing token allowed split-brain writes.",
         },
         "codex:019df41b-7c02-71a0": {
-            "pinned": True,
+            "pinned": False,
             "tags": ["architecture", "handoff"],
             "note": "Clean cross-agent handoff from Claude Code into Codex CLI.",
         },
