@@ -110,6 +110,10 @@ def test_standalone_html_export_redacts_and_escapes_script_tags() -> None:
     assert "sk-ant-api03-DemoSecretKey" not in html_out
     assert "[REDACTED:ANTHROPIC_KEY]" in html_out
     assert "</script><script>alert(1)</script>" not in html_out
+    assert "cache_savings_usd" in html_out
+    assert 'id="btn-theme"' in html_out
+    assert 'id="btn-toggle-details"' in html_out
+    assert "https://github.com/lostxiaoq/session-loom" in html_out
 
 
 def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
