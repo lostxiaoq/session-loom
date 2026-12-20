@@ -45,6 +45,7 @@
 - `session-loom prompts [-o prompts.md]`: Extract & categorize your highest-signal reusable prompts across all 16 agents (auto-redacted, zero LLM cost).
 - `session-loom commands [query] [--failed|--succeeded] [-o cmds.md]`: Search, deduplicate & audit auto-redacted shell commands executed across all 16 coding agents (aliases: `cmd`, `history`).
 - `session-loom tools [--failed] [--since 30d]`: Audit tool call volume, category mix, MCP server rollups & failure rates across all 16 coding agents.
+- `session-loom log [--since 7d] [--stat] [--oneline] [--errors-only] [--pinned] [--tag T]` (alias `timeline`): Git-log style chronological cross-agent work stream grouped by day with per-day token/spend/cache-savings headers and optional edited-file listings.
 - `session-loom show [<id>|--latest] [--turns N-M] [--role user|assistant] [--tools-only|--errors-only] [-v]`: Colorized terminal session replay with cache metrics, edited files, error output previews, and auto-redacted `--json`.
 - `session-loom projects [--sort cost|tokens|sessions|recent|errors|savings] [--since 30d]`: Cross-agent project portfolio table with spend, prompt-cache savings, cache hit %, errors & active agents per repo.
 - `session-loom whatif [--models ...] [--since 30d]` (alias `simulate`): What-If Model Cost Simulator — re-prices your exact local token & prompt-cache distribution across 9 frontier/fast models to quantify exact dollar deltas.

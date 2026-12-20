@@ -290,6 +290,14 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "report", "--format", "markdown"]) == 0
     assert "## What-If Model Cost Simulator" in capsys.readouterr().out
 
+    # log (alias: timeline)
+    assert main([*base, "log", "--stat", "--no-color"]) == 0
+    log_out = capsys.readouterr().out
+    assert "=== 2026-12-09" in log_out
+    assert main([*base, "timeline", "--oneline", "--json"]) == 0
+    tl_js = json.loads(capsys.readouterr().out)
+    assert tl_js["total_sessions"] == 6
+
     # init (dry-run JSON check — safe, never mutates real home)
     assert main([*base, "init", "--json"]) == 0
     init_js = json.loads(capsys.readouterr().out)

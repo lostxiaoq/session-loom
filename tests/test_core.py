@@ -1510,5 +1510,36 @@ def test_executive_telemetry_report_html_markdown_redaction_and_mcp(tmp_path: Pa
         assert "# AI Coding Telemetry Report" in resp["result"]["content"][0]["text"]
 
 
+def test_git_log_style_timeline_grouping_stat_oneline_and_redaction(tmp_path: Path) -> None:
+    from session_loom.timeline import build_timeline, format_timeline_text
+
+    with SessionStore(tmp_path / "tl.db") as store:
+        samples = build_sample_sessions()
+        samples[0].title = "Fix lock with sk-ant-api03-SuperSecretToken1234567890"
+        for s in samples:
+            store.upsert_session(s)
+        store.set_annotation(samples[0].id, pinned=True, tags=["incident"], note="Root cause found")
+        store._conn.commit()
+
+        tl = build_timeline(store)
+        assert tl["total_sessions"] == 6
+        assert tl["total_days"] == 3
+        assert tl["days"][0]["day"] == "2026-12-09"
+
+        txt = format_timeline_text(tl, stat=True, color=False)
+        assert "=== 2026-12-09" in txt
+        assert "sk-ant-api03-SuperSecretToken1234567890" not in txt
+        assert "#incident" in txt
+        assert "note: Root cause found" in txt
+        assert "+ " in txt
+
+        one = format_timeline_text(tl, oneline=True, color=False)
+        assert len(one.splitlines()) == 6
+
+        pinned_tl = build_timeline(store, pinned_only=True, tag="incident")
+        assert pinned_tl["total_sessions"] == 1
+
+
+
 
 

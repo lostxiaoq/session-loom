@@ -2869,8 +2869,23 @@ function parseLocalSessionFile(filename, rawText) {{
   totalUsage.total_tokens = totalUsage.input_tokens + totalUsage.output_tokens + totalUsage.cache_read_tokens + totalUsage.cache_write_tokens + totalUsage.reasoning_tokens;
   const denom = totalUsage.input_tokens + totalUsage.cache_read_tokens + totalUsage.cache_write_tokens;
   totalUsage.cache_hit_ratio = denom ? totalUsage.cache_read_tokens / denom : 0;
-  const cost = (totalUsage.input_tokens * 3 + totalUsage.output_tokens * 15 + totalUsage.cache_read_tokens * 0.3 + totalUsage.cache_write_tokens * 3.75) / 1e6;
-  const cacheSavings = (totalUsage.cache_read_tokens * (3 - 0.3)) / 1e6;
+  const mLow = (model || '').toLowerCase();
+  const rateTable = [
+    ['claude-opus', [15, 75, 1.5, 18.75]],
+    ['claude-sonnet', [3, 15, 0.3, 3.75]],
+    ['claude-haiku', [1, 5, 0.1, 1.25]],
+    ['gpt-5-mini', [0.25, 2, 0.025, 0.25]],
+    ['gpt-5', [1.25, 10, 0.125, 1.25]],
+    ['codex', [1.5, 6, 0.375, 1.5]],
+    ['gemini-3-flash', [0.3, 2.5, 0.075, 0.3]],
+    ['gemini-2.5-flash', [0.3, 2.5, 0.075, 0.3]],
+    ['gemini', [1.25, 10, 0.31, 1.25]],
+    ['deepseek-r1', [0.55, 2.19, 0.14, 0.55]],
+    ['deepseek', [0.27, 1.1, 0.07, 0.27]],
+  ];
+  const [ip, op, cp, wp] = (rateTable.find(([k]) => mLow.includes(k)) || ['', [2, 8, 0.25, 2.5]])[1];
+  const cost = (totalUsage.input_tokens * ip + totalUsage.output_tokens * op + totalUsage.cache_read_tokens * cp + totalUsage.cache_write_tokens * wp) / 1e6;
+  const cacheSavings = (totalUsage.cache_read_tokens * Math.max(0, ip - cp)) / 1e6;
   const toolCalls = turns.reduce((a, t) => a + (t.tool_calls || []).length, 0);
   const errCount = turns.reduce((a, t) => a + (t.tool_calls || []).filter(c => c.is_error).length, 0);
   const firstUser = turns.find(t => t.role === 'user' && t.text);

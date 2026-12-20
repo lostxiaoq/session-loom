@@ -40,6 +40,7 @@ from .report import build_report_data, render_report_html, render_report_markdow
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
 from .teleport import build_resume_plan, copy_to_clipboard
+from .timeline import build_timeline, format_timeline_text
 from .tools_telemetry import compute_tool_telemetry, format_tool_telemetry_text
 from .top import build_top_snapshot, render_top_dashboard, should_use_color
 from .viewer import format_session_terminal
@@ -287,6 +288,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp_rep.add_argument("--project", default=None)
     sp_rep.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
     sp_rep.add_argument("--json", action="store_true", help="Shortcut for --format json.")
+
+    # log (alias: timeline) — git-log style chronological cross-agent work stream
+    sp_log = sub.add_parser(
+        "log",
+        aliases=["timeline"],
+        help="Git-log style chronological cross-agent work stream grouped by day (supports --stat and --oneline).",
+    )
+    sp_log.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_log.add_argument("--project", default=None)
+    sp_log.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 24h, 7d, 30d).")
+    sp_log.add_argument("--pinned", action="store_true", help="Only show pinned sessions.")
+    sp_log.add_argument("--tag", default=None, help="Only show sessions carrying this tag.")
+    sp_log.add_argument("--errors-only", action="store_true", help="Only show sessions with tool errors.")
+    sp_log.add_argument("--stat", action="store_true", help="List edited files under each session (like git log --stat).")
+    sp_log.add_argument("--oneline", action="store_true", help="Compact one-line-per-session format.")
+    sp_log.add_argument("--limit", type=int, default=40)
+    sp_log.add_argument("--color", action="store_true", help="Force ANSI colors.")
+    sp_log.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
+    sp_log.add_argument("--json", action="store_true")
 
     # top (terminal spend, token, cache & friction dashboard)
     sp_top = sub.add_parser(
@@ -1160,6 +1180,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(out_text)
             return 0
 
+        if args.command in ("log", "timeline"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            tl = build_timeline(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                pinned_only=args.pinned,
+                tag=args.tag,
+                errors_only=args.errors_only,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(tl, indent=2, ensure_ascii=False))
+            else:
+                print(
+                    format_timeline_text(
+                        tl,
+                        stat=args.stat,
+                        oneline=args.oneline,
+                        color=viewer_use_color(force_color=args.color, no_color=args.no_color),
+                    )
+                )
+            return 0
+
         if args.command in ("pin", "unpin"):
             _ensure_indexed(store, no_sync=args.no_sync)
             try:
@@ -1284,6 +1329,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Wrote {fmt} executive telemetry report to {args.output}")
             else:
                 print(out_text)
+            return 0
+
+        if args.command in ("log", "timeline"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            tl = build_timeline(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+                pinned_only=args.pinned,
+                tag=args.tag,
+                errors_only=args.errors_only,
+                limit=args.limit,
+            )
+            if args.json:
+                print(json.dumps(tl, indent=2, ensure_ascii=False))
+            else:
+                print(
+                    format_timeline_text(
+                        tl,
+                        stat=args.stat,
+                        oneline=args.oneline,
+                        color=viewer_use_color(force_color=args.color, no_color=args.no_color),
+                    )
+                )
             return 0
 
         if args.command == "top":
