@@ -23,6 +23,7 @@ from .prompts import extract_prompts
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
+from .whatif import simulate_model_costs
 
 
 def build_sample_sessions() -> list[Session]:
@@ -378,6 +379,7 @@ def generate_demo_html(output_path: Path) -> Path:
         commands_bundle = extract_commands(store, limit=60)
         tools_bundle = compute_tool_telemetry(store, limit=30)
         projects_bundle = list_project_portfolio(store, sort_by="cost", limit=30)
+        whatif_bundle = simulate_model_costs(store)
         audit_bundle = audit_secrets(store, limit=25)
 
     demo_annotations: dict[str, dict[str, Any]] = {
@@ -424,6 +426,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "commands": commands_bundle,
             "tools": tools_bundle,
             "projects": projects_bundle,
+            "whatif": whatif_bundle,
             "audit": audit_bundle,
             "guard": {
                 "at_risk_default_30d": True,

@@ -1424,3 +1424,48 @@ def test_terminal_session_viewer_filters_colors_and_redaction() -> None:
     assert "[ASSISTANT]" not in role_only
 
 
+def test_whatif_model_cost_simulator_and_mcp_tool(tmp_path: Path) -> None:
+    from session_loom.mcp_server import McpServer
+    from session_loom.whatif import format_whatif_text, simulate_model_costs
+
+    with SessionStore(tmp_path / "whatif.db") as store:
+        for s in build_sample_sessions():
+            store.upsert_session(s)
+        store._conn.commit()
+
+        rep = simulate_model_costs(store)
+        assert rep["session_count"] == 6
+        assert rep["actual_cost_usd"] > 0
+        assert len(rep["scenarios"]) == 9
+        # Sorted cheapest -> most expensive
+        costs = [sc["simulated_cost_usd"] for sc in rep["scenarios"]]
+        assert costs == sorted(costs)
+        assert rep["scenarios"][0]["delta_usd"] < 0
+        assert rep["scenarios"][-1]["model"] == "claude-opus-4"
+        assert rep["scenarios"][-1]["delta_usd"] > 0
+
+        tbl = format_whatif_text(rep)
+        assert "What-If Model Cost Simulator" in tbl
+        assert "Claude Opus 4" in tbl
+        assert "DeepSeek" in tbl
+
+        # 19th MCP tool: simulate_model_costs
+        srv = McpServer(store, auto_sync=False)
+        resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 19,
+                "method": "tools/call",
+                "params": {
+                    "name": "simulate_model_costs",
+                    "arguments": {"models": ["claude-opus-4", "claude-sonnet-4", "gpt-5-mini"]},
+                },
+            }
+        )
+        assert resp is not None and not resp["result"]["isError"]
+        mcp_rep = json.loads(resp["result"]["content"][0]["text"])
+        assert len(mcp_rep["scenarios"]) == 3
+        assert mcp_rep["scenarios"][0]["model"] == "gpt-5-mini"
+
+
+

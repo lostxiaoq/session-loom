@@ -272,6 +272,16 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert main([*base, "show", "--latest", "--turns", "bad-range"]) == 2
     capsys.readouterr()
 
+    # whatif (alias: simulate)
+    assert main([*base, "whatif", "--json"]) == 0
+    wi_js = json.loads(capsys.readouterr().out)
+    assert wi_js["session_count"] == 6
+    assert len(wi_js["scenarios"]) == 9
+    assert main([*base, "simulate", "--models", "claude-opus-4,gpt-5-mini"]) == 0
+    wi_txt = capsys.readouterr().out
+    assert "What-If Model Cost Simulator" in wi_txt
+    assert "GPT-5 mini" in wi_txt
+
     # init (dry-run JSON check — safe, never mutates real home)
     assert main([*base, "init", "--json"]) == 0
     init_js = json.loads(capsys.readouterr().out)

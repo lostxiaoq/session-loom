@@ -18,6 +18,7 @@ SUBCOMMANDS: tuple[str, ...] = (
     "watch",
     "stats",
     "projects",
+    "whatif",
     "top",
     "diagnose",
     "blame",

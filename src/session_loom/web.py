@@ -30,6 +30,7 @@ from .redactor import redact_str
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
+from .whatif import simulate_model_costs
 
 
 def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
@@ -245,6 +246,23 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         agent=agent,
                         since=since,
                         limit=min(limit, 100),
+                    )
+                )
+                return
+
+            if path == "/api/whatif":
+                raw_models = (qs.get("models") or [""])[0]
+                models_arg = [m.strip() for m in raw_models.split(",") if m.strip()] if raw_models else None
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                self._send_json(
+                    simulate_model_costs(
+                        store,
+                        models=models_arg,
+                        agent=agent,
+                        project=project,
+                        since=since,
                     )
                 )
                 return

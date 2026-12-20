@@ -44,6 +44,7 @@ from .top import build_top_snapshot, render_top_dashboard, should_use_color
 from .viewer import format_session_terminal
 from .viewer import should_use_color as viewer_use_color
 from .web import serve_ui
+from .whatif import format_whatif_text, simulate_model_costs
 
 
 def _fmt_tokens(n: int) -> str:
@@ -251,6 +252,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp_proj.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
     sp_proj.add_argument("--limit", type=int, default=30)
     sp_proj.add_argument("--json", action="store_true")
+
+    # whatif (alias: simulate)
+    sp_wi = sub.add_parser(
+        "whatif",
+        aliases=["simulate"],
+        help="What-If Model Cost Simulator: re-price your real token/cache workload across frontier & fast models.",
+    )
+    sp_wi.add_argument(
+        "--models",
+        default=None,
+        help="Comma-separated model names to compare (default: 9 frontier & fast models).",
+    )
+    sp_wi.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_wi.add_argument("--project", default=None)
+    sp_wi.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
+    sp_wi.add_argument("--json", action="store_true")
 
     # top (terminal spend, token, cache & friction dashboard)
     sp_top = sub.add_parser(
@@ -1200,6 +1217,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(items, indent=2, ensure_ascii=False))
             else:
                 print(format_projects_text(items))
+            return 0
+
+        if args.command in ("whatif", "simulate"):
+            _ensure_indexed(store, no_sync=args.no_sync)
+            model_list = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else None
+            rep = simulate_model_costs(
+                store,
+                models=model_list,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+            )
+            if args.json:
+                print(json.dumps(rep, indent=2, ensure_ascii=False))
+            else:
+                print(format_whatif_text(rep))
             return 0
 
         if args.command == "top":

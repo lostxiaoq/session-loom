@@ -133,8 +133,9 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom comman
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --since 30d
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --failed
 
-# 23. Inspect your multi-agent project portfolio (spend, cache savings, hit rate, errors & active agents per repo)
+# 23. Inspect your multi-agent project portfolio & run What-If model cost simulations on your real token/cache split
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom projects --sort cost --since 30d
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom whatif --since 30d
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -193,10 +194,11 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (18 total):
+Exposed MCP tools (19 total):
 - `search_sessions(query, agent?, project?, since?, role?, regex?, limit?)` — FTS5, CJK substring, and regex search across all 16 indexed agents with optional turn-role filtering
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)` — sessions sorted by recency, cost, tokens, or errors, with pinned & tag filters
 - `list_projects(sort_by?, agent?, since?, limit?)` — cross-agent project portfolio with spend, prompt-cache savings, cache hit rate, errors, top model & active agents per repo
+- `simulate_model_costs(models?, agent?, project?, since?)` — What-If Model Cost Simulator: re-price your real token/cache distribution across frontier & fast models
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)` — pin/bookmark sessions, add/remove tags, and attach persistent personal notes
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)` — mine & rank high-signal reusable prompts across all 16 agents
 - `audit_session_secrets(agent?, project?, since?, limit?)` — scan local transcripts for plaintext credentials (returns masked previews only)

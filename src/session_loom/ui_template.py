@@ -1164,6 +1164,52 @@ function demoApi(path) {{
     items.sort(sorters[sortBy] || sorters.cost);
     return items.slice(0, Number(u.searchParams.get('limit') || 30));
   }}
+  if (u.pathname === '/api/whatif') {{
+    const since = u.searchParams.get('since') || '';
+    if (!since && !DEMO._dirty && DEMO.whatif) return DEMO.whatif;
+    const cutoff = demoSinceCutoff(since);
+    const rows = DEMO.sessions.filter(s => !cutoff || String(s.updated_at || '') >= cutoff);
+    const rates = [
+      ['deepseek', 'DeepSeek V3', 0.27, 1.1, 0.07, 0.27],
+      ['gpt-5-mini', 'GPT-5 mini', 0.25, 2.0, 0.025, 0.25],
+      ['gemini-3-flash', 'Gemini 3 Flash', 0.3, 2.5, 0.075, 0.3],
+      ['deepseek-r1', 'DeepSeek R1', 0.55, 2.19, 0.14, 0.55],
+      ['claude-haiku-4', 'Claude Haiku 4', 1.0, 5.0, 0.1, 1.25],
+      ['gpt-5', 'GPT-5', 1.25, 10.0, 0.125, 1.25],
+      ['gemini-3', 'Gemini 3 Pro', 1.25, 10.0, 0.31, 1.25],
+      ['claude-sonnet-4', 'Claude Sonnet 4', 3.0, 15.0, 0.3, 3.75],
+      ['claude-opus-4', 'Claude Opus 4', 15.0, 75.0, 1.5, 18.75],
+    ];
+    let inp = 0, out = 0, cr = 0, cw = 0, actual = 0;
+    for (const s of rows) {{
+      const uu = s.usage || {{}};
+      inp += Number(uu.input_tokens || 0);
+      out += Number(uu.output_tokens || 0);
+      cr += Number(uu.cache_read_tokens || 0);
+      cw += Number(uu.cache_write_tokens || 0);
+      actual += Number(s.estimated_cost_usd || 0);
+    }}
+    const scenarios = rates.map(([m, label, ip, op, cp, wp]) => {{
+      const sim = (inp / 1e6) * ip + (out / 1e6) * op + (cr / 1e6) * cp + (cw / 1e6) * wp;
+      const sav = (cr / 1e6) * Math.max(0, ip - cp);
+      const d = sim - actual;
+      return {{
+        model: m, label,
+        simulated_cost_usd: Number(sim.toFixed(4)),
+        delta_usd: Number(d.toFixed(4)),
+        delta_pct: actual > 1e-9 ? Number(((d / actual) * 100).toFixed(1)) : 0,
+        cache_savings_usd: Number(sav.toFixed(4)),
+      }};
+    }}).sort((a, b) => a.simulated_cost_usd - b.simulated_cost_usd);
+    const tot = inp + out + cr + cw;
+    const denom = inp + cr + cw;
+    return {{
+      session_count: rows.length,
+      actual_cost_usd: Number(actual.toFixed(4)),
+      usage: {{ total_tokens: tot, cache_hit_ratio: denom ? cr / denom : 0 }},
+      scenarios,
+    }};
+  }}
   if (u.pathname === '/api/digest') {{
     const fmt = u.searchParams.get('format') || 'markdown';
     return {{ formatted: (DEMO.digest && DEMO.digest[fmt]) || '' }};
@@ -1840,13 +1886,14 @@ async function renderAnalytics() {{
   const wasteQ = state.analyticsSince ? `?limit=6&since=${{encodeURIComponent(state.analyticsSince)}}` : '?limit=6';
   const projParams = new URLSearchParams({{ sort: state.analyticsProjectSort || 'cost', limit: '12' }});
   if (state.analyticsSince) projParams.set('since', state.analyticsSince);
-  const [data, guard, waste, audit, toolsTel, projectsList] = await Promise.all([
+  const [data, guard, waste, audit, toolsTel, projectsList, whatifRep] = await Promise.all([
     apiGet('/api/stats' + sinceQ),
     apiGet('/api/guard'),
     apiGet('/api/waste' + wasteQ),
     apiGet('/api/audit' + sinceQ),
     apiGet('/api/tools' + sinceQ),
     apiGet('/api/projects?' + projParams.toString()),
+    apiGet('/api/whatif' + sinceQ),
   ]);
   state.stats = data;
   state.guard = guard;
@@ -2016,6 +2063,35 @@ async function renderAnalytics() {{
             <span class="bar-val">${{m.sessions}} sess · ${{fmtTok(m.total_tokens || 0)}} · $${{costVal.toFixed(2)}}${{savedTag}}</span>
           </div>`;
       }}).join('') : '<div style="font-size:12px;color:var(--muted)">No model metadata indexed yet.</div>'}}
+    </div>
+    <div class="card" id="whatif-card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h3 style="margin:0">What-If Model Cost Simulator (Same Tokens &amp; Cache Ratio)</h3>
+        <span class="tc-kind">Actual: $${{Number((whatifRep && whatifRep.actual_cost_usd) || 0).toFixed(2)}} across ${{(whatifRep && whatifRep.session_count) || 0}} session(s)</span>
+      </div>
+      ${{(() => {{
+        const scs = (whatifRep && whatifRep.scenarios) || [];
+        if (!scs.length) return '<div style="font-size:12px;color:var(--muted)">No sessions in this time window to simulate.</div>';
+        const maxSim = Math.max(0.0001, Number(whatifRep.actual_cost_usd || 0), ...scs.map(x => Number(x.simulated_cost_usd || 0)));
+        return scs.map(sc => {{
+          const sim = Number(sc.simulated_cost_usd || 0);
+          const dUsd = Number(sc.delta_usd || 0);
+          const dPct = Number(sc.delta_pct || 0);
+          const pct = Math.max(2, (sim / maxSim) * 100);
+          const isCheaper = dUsd < -0.0005;
+          const isPricier = dUsd > 0.0005;
+          const col = isCheaper ? 'var(--ok)' : (isPricier ? 'var(--warn)' : 'var(--muted)');
+          const barCol = isCheaper ? 'var(--ok)' : (isPricier ? 'var(--warn)' : 'var(--accent)');
+          const sign = dUsd > 0 ? '+' : '';
+          const deltaStr = `${{sign}}${{dPct.toFixed(0)}}% (${{dUsd < 0 ? '-$' + Math.abs(dUsd).toFixed(2) : sign + '$' + dUsd.toFixed(2)}})`;
+          return `
+            <div class="model-row">
+              <span style="font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${{esc(sc.label)}}</strong></span>
+              <div class="bar-track"><div class="bar-fill" style="width:${{pct.toFixed(1)}}%;background:${{barCol}}"></div></div>
+              <span class="bar-val">$${{sim.toFixed(2)}} · <span style="color:${{col}}">${{deltaStr}}</span></span>
+            </div>`;
+        }}).join('');
+      }})()}}
     </div>
     <div class="card" id="tools-card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">

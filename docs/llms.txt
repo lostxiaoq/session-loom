@@ -47,6 +47,7 @@
 - `session-loom tools [--failed] [--since 30d]`: Audit tool call volume, category mix, MCP server rollups & failure rates across all 16 coding agents.
 - `session-loom show [<id>|--latest] [--turns N-M] [--role user|assistant] [--tools-only|--errors-only] [-v]`: Colorized terminal session replay with cache metrics, edited files, error output previews, and auto-redacted `--json`.
 - `session-loom projects [--sort cost|tokens|sessions|recent|errors|savings] [--since 30d]`: Cross-agent project portfolio table with spend, prompt-cache savings, cache hit %, errors & active agents per repo.
+- `session-loom whatif [--models ...] [--since 30d]` (alias `simulate`): What-If Model Cost Simulator — re-prices your exact local token & prompt-cache distribution across 9 frontier/fast models to quantify exact dollar deltas.
 - `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 18-tool stdio MCP server.
 - `session-loom doctor [--vacuum]`: Environment self-diagnostics across all 16 agent paths, index DB compaction, vault & retention shield.
 
@@ -54,6 +55,7 @@
 - `search_sessions(query, agent?, project?, since?, role?, regex?, limit?)`
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)`
 - `list_projects(sort_by?, agent?, since?, limit?)`
+- `simulate_model_costs(models?, agent?, project?, since?)`
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)`
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)`
 - `audit_session_secrets(agent?, project?, since?, limit?)`

@@ -21,6 +21,7 @@ from .prompts import extract_prompts
 from .redactor import redact_str
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
+from .whatif import simulate_model_costs
 
 MCP_TOOLS: list[dict[str, Any]] = [
     {
@@ -308,6 +309,23 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "agent": {"type": "string", "description": "Optional agent filter."},
                 "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
                 "limit": {"type": "integer", "default": 25, "minimum": 1, "maximum": 100},
+            },
+        },
+    },
+    {
+        "name": "simulate_model_costs",
+        "description": "What-If Model Cost Simulator: re-price the user's real token distribution (input, output, cache reads & writes) across frontier and fast models to compute exact dollar deltas.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "models": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional list of model names to compare (defaults to 9 frontier & fast models).",
+                },
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
             },
         },
     },
@@ -626,6 +644,18 @@ class McpServer:
                 limit=int(args.get("limit") or 25),
             )
             return json.dumps({"projects": items}, indent=2, ensure_ascii=False)
+
+        if name == "simulate_model_costs":
+            raw_models = args.get("models")
+            models_arg = [str(m) for m in raw_models] if isinstance(raw_models, list) else None
+            rep = simulate_model_costs(
+                self.store,
+                models=models_arg,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+            )
+            return json.dumps(rep, indent=2, ensure_ascii=False)
 
         raise ValueError(f"Unknown tool: {name}")
 
