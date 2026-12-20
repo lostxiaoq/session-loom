@@ -19,6 +19,7 @@ from .pr_notes import generate_pr_notes
 from .projects import list_project_portfolio
 from .prompts import extract_prompts
 from .redactor import redact_str
+from .report import build_report_data, render_report_markdown
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
 from .whatif import simulate_model_costs
@@ -326,6 +327,19 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "agent": {"type": "string", "description": "Optional agent filter."},
                 "project": {"type": "string", "description": "Optional project filter."},
                 "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+            },
+        },
+    },
+    {
+        "name": "generate_telemetry_report",
+        "description": "Generate an auto-redacted executive AI coding telemetry report (Markdown or JSON) combining KPIs, Project Portfolio, What-If Model Cost Simulation, Tool & MCP Reliability, and Friction Hotspots.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "agent": {"type": "string", "description": "Optional agent filter."},
+                "project": {"type": "string", "description": "Optional project filter."},
+                "since": {"type": "string", "description": "Optional time window (e.g. '7d', '30d')."},
+                "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"},
             },
         },
     },
@@ -656,6 +670,17 @@ class McpServer:
                 since=args.get("since") or None,
             )
             return json.dumps(rep, indent=2, ensure_ascii=False)
+
+        if name == "generate_telemetry_report":
+            data = build_report_data(
+                self.store,
+                agent=args.get("agent") or None,
+                project=args.get("project") or None,
+                since=args.get("since") or None,
+            )
+            if str(args.get("format") or "markdown").lower() == "json":
+                return json.dumps(data, indent=2, ensure_ascii=False)
+            return render_report_markdown(data)
 
         raise ValueError(f"Unknown tool: {name}")
 

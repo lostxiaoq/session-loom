@@ -20,6 +20,7 @@ from .parsers.common import finalize_session
 from .pricing import estimate_cache_savings_usd
 from .projects import list_project_portfolio
 from .prompts import extract_prompts
+from .report import build_report_data, render_report_html
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
@@ -380,6 +381,7 @@ def generate_demo_html(output_path: Path) -> Path:
         tools_bundle = compute_tool_telemetry(store, limit=30)
         projects_bundle = list_project_portfolio(store, sort_by="cost", limit=30)
         whatif_bundle = simulate_model_costs(store)
+        report_html = render_report_html(build_report_data(store))
         audit_bundle = audit_secrets(store, limit=25)
 
     demo_annotations: dict[str, dict[str, Any]] = {
@@ -427,6 +429,7 @@ def generate_demo_html(output_path: Path) -> Path:
             "tools": tools_bundle,
             "projects": projects_bundle,
             "whatif": whatif_bundle,
+            "report_html": report_html,
             "audit": audit_bundle,
             "guard": {
                 "at_risk_default_30d": True,

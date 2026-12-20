@@ -27,6 +27,7 @@ from .pricing import estimate_cache_savings_usd
 from .projects import list_project_portfolio
 from .prompts import extract_prompts
 from .redactor import redact_str
+from .report import build_report_data, render_report_html, render_report_markdown
 from .store import SessionStore
 from .tools_telemetry import compute_tool_telemetry
 from .ui_template import render_app_html
@@ -265,6 +266,28 @@ def make_handler(store: SessionStore) -> type[BaseHTTPRequestHandler]:
                         since=since,
                     )
                 )
+                return
+
+            if path == "/api/report":
+                fmt = (qs.get("format") or ["html"])[0].lower()
+                agent = (qs.get("agent") or [None])[0]
+                project = (qs.get("project") or [None])[0]
+                since = (qs.get("since") or [None])[0]
+                data = build_report_data(store, agent=agent, project=project, since=since)
+                if fmt == "json":
+                    self._send_json(data)
+                elif fmt in ("md", "markdown"):
+                    self._send_bytes(
+                        render_report_markdown(data).encode("utf-8"),
+                        "text/markdown; charset=utf-8",
+                        extra_headers={"Content-Disposition": 'attachment; filename="session-loom-report.md"'},
+                    )
+                else:
+                    self._send_bytes(
+                        render_report_html(data).encode("utf-8"),
+                        "text/html; charset=utf-8",
+                        extra_headers={"Content-Disposition": 'attachment; filename="session-loom-report.html"'},
+                    )
                 return
 
             if path == "/api/sessions":

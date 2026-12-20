@@ -282,6 +282,14 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     assert "What-If Model Cost Simulator" in wi_txt
     assert "GPT-5 mini" in wi_txt
 
+    # report (.html + markdown stdout)
+    rep_html = tmp_path / "exec-report.html"
+    assert main([*base, "report", "-o", str(rep_html)]) == 0
+    capsys.readouterr()
+    assert rep_html.is_file() and "AI Coding Telemetry Report" in rep_html.read_text(encoding="utf-8")
+    assert main([*base, "report", "--format", "markdown"]) == 0
+    assert "## What-If Model Cost Simulator" in capsys.readouterr().out
+
     # init (dry-run JSON check — safe, never mutates real home)
     assert main([*base, "init", "--json"]) == 0
     init_js = json.loads(capsys.readouterr().out)

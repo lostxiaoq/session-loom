@@ -1926,6 +1926,7 @@ async function renderAnalytics() {{
         <div class="detail-bar" style="margin-bottom:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           ${{[['', 'All time'], ['24h', '24h'], ['7d', '7d'], ['30d', '30d']].map(([val, lbl]) => `<button type="button" class="tab-btn ${{state.analyticsSince===val?'active':''}}" data-an-since="${{val}}">${{lbl}}</button>`).join('')}}
           <button type="button" class="btn" id="btn-export-csv" title="Download auto-redacted per-session spend &amp; token ledger (.csv)">Export CSV</button>
+          <button type="button" class="btn primary" id="btn-export-report" title="Download self-contained, Print-to-PDF ready HTML executive telemetry report">Export Report</button>
         </div>
       </div>
       <div class="kpi-grid">
@@ -2179,6 +2180,8 @@ async function renderAnalytics() {{
   }}));
   const csvBtn = document.getElementById('btn-export-csv');
   if (csvBtn) csvBtn.addEventListener('click', downloadAnalyticsCsv);
+  const repBtn = document.getElementById('btn-export-report');
+  if (repBtn) repBtn.addEventListener('click', downloadAnalyticsReport);
   pane.querySelectorAll('[data-hm-day]').forEach(el => el.addEventListener('click', async () => {{
     const day = el.dataset.hmDay;
     const match = state.sessions.find(s => String(s.updated_at || '').startsWith(day));
@@ -2985,6 +2988,7 @@ function buildCommandItems() {{
     {{ cat: 'Action', label: 'Open Cross-Agent Prompt Library', kbd: '', run: () => openPromptsModal() }},
     {{ cat: 'Action', label: 'Open Cross-Agent Shell Command History', kbd: '', run: () => openCommandsModal() }},
     {{ cat: 'Action', label: 'Export Spend & Sessions CSV Ledger', kbd: '', run: () => downloadAnalyticsCsv() }},
+    {{ cat: 'Action', label: 'Export Executive Telemetry Report (.html)', kbd: '', run: () => downloadAnalyticsReport() }},
     {{ cat: 'Action', label: 'Generate Cross-Agent Handoff Brief', kbd: 'h', run: () => openHandoffModal() }},
     {{ cat: 'Action', label: 'Generate GitHub PR "AI Context & Why" Notes', kbd: 'p', run: () => openPrNotesModal() }},
     {{ cat: 'Action', label: 'Distill Project Memory → AGENTS.md', kbd: 'd', run: () => openDistillModal() }},
@@ -3057,6 +3061,21 @@ function openCommandPalette() {{
   cmdActiveIdx = 0;
   renderCommandPalette();
   setTimeout(() => inp.focus(), 10);
+}}
+
+function downloadAnalyticsReport() {{
+  if (!DEMO) {{
+    const q = state.analyticsSince ? `&since=${{encodeURIComponent(state.analyticsSince)}}` : '';
+    window.location.href = '/api/report?format=html' + q;
+    return;
+  }}
+  const html = (DEMO && DEMO.report_html) || '';
+  if (!html) return;
+  const blob = new Blob([html], {{ type: 'text/html;charset=utf-8' }});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'session-loom-report.html';
+  a.click();
 }}
 
 function downloadAnalyticsCsv() {{

@@ -48,7 +48,7 @@
 Run directly with [`uvx`](https://docs.astral.sh/uv/) (Python 3.10+ stdlib only — zero third-party packages):
 
 ```bash
-# 0. One-command safe onboarding: preview first, then --apply (sync + 30d purge shield + vault + 17-tool MCP)
+# 0. One-command safe onboarding: preview first, then --apply (sync + 30d purge shield + vault + 20-tool MCP)
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom init
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom init --apply
 
@@ -133,9 +133,10 @@ uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom comman
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --since 30d
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom tools --failed
 
-# 23. Inspect your multi-agent project portfolio & run What-If model cost simulations on your real token/cache split
+# 23. Inspect your multi-agent project portfolio, run What-If model cost simulations, or export an executive HTML report
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom projects --sort cost --since 30d
 uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom whatif --since 30d
+uvx --from git+https://github.com/lostxiaoq/session-loom.git session-loom report --since 30d -o ai-report.html
 ```
 
 Or install globally (also registers the short `sloom` alias — works with `uv`, `pipx`, or plain Python 3.10+):
@@ -194,11 +195,12 @@ Add `session-loom mcp` to Claude Code, Codex, Cursor, or Antigravity so your act
 }
 ```
 
-Exposed MCP tools (19 total):
+Exposed MCP tools (20 total):
 - `search_sessions(query, agent?, project?, since?, role?, regex?, limit?)` — FTS5, CJK substring, and regex search across all 16 indexed agents with optional turn-role filtering
 - `list_recent_sessions(agent?, project?, sort_by?, since?, has_errors?, pinned_only?, tag?, limit?)` — sessions sorted by recency, cost, tokens, or errors, with pinned & tag filters
 - `list_projects(sort_by?, agent?, since?, limit?)` — cross-agent project portfolio with spend, prompt-cache savings, cache hit rate, errors, top model & active agents per repo
 - `simulate_model_costs(models?, agent?, project?, since?)` — What-If Model Cost Simulator: re-price your real token/cache distribution across frontier & fast models
+- `generate_telemetry_report(agent?, project?, since?, format?)` — auto-redacted executive AI coding telemetry report (Markdown or JSON) combining KPIs, Project Portfolio, What-If simulation, Tool reliability & Friction hotspots
 - `annotate_session(session_id, pinned?, add_tags?, remove_tags?, note?)` — pin/bookmark sessions, add/remove tags, and attach persistent personal notes
 - `extract_top_prompts(agent?, project?, since?, category?, limit?)` — mine & rank high-signal reusable prompts across all 16 agents
 - `audit_session_secrets(agent?, project?, since?, limit?)` — scan local transcripts for plaintext credentials (returns masked previews only)

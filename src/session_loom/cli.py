@@ -36,6 +36,7 @@ from .pr_notes import detect_git_context, generate_pr_notes
 from .projects import PROJECT_SORT_CHOICES, format_projects_text, list_project_portfolio
 from .prompts import extract_prompts, format_prompts_markdown
 from .redactor import redact_str
+from .report import build_report_data, render_report_html, render_report_markdown
 from .setup_mcp import format_setup_mcp_text, setup_mcp_clients
 from .store import SessionStore
 from .teleport import build_resume_plan, copy_to_clipboard
@@ -268,6 +269,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp_wi.add_argument("--project", default=None)
     sp_wi.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
     sp_wi.add_argument("--json", action="store_true")
+
+    # report (self-contained executive HTML / Markdown telemetry report)
+    sp_rep = sub.add_parser(
+        "report",
+        help="Generate a self-contained, Print-to-PDF ready HTML or Markdown executive telemetry report.",
+    )
+    sp_rep.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="Write report to file (.html/.md/.json); prints to stdout when omitted.",
+    )
+    sp_rep.add_argument("--format", choices=("html", "markdown", "md", "json"), default=None)
+    sp_rep.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None)
+    sp_rep.add_argument("--project", default=None)
+    sp_rep.add_argument("--since", default=None, help="Filter sessions updated within window (e.g. 7d, 30d).")
+    sp_rep.add_argument("--json", action="store_true", help="Shortcut for --format json.")
 
     # top (terminal spend, token, cache & friction dashboard)
     sp_top = sub.add_parser(
@@ -1233,6 +1252,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(rep, indent=2, ensure_ascii=False))
             else:
                 print(format_whatif_text(rep))
+            return 0
+
+        if args.command == "report":
+            _ensure_indexed(store, no_sync=args.no_sync)
+            data = build_report_data(
+                store,
+                agent=args.agent,
+                project=args.project,
+                since=args.since,
+            )
+            fmt = "json" if args.json else args.format
+            if fmt is None:
+                if args.output and args.output.suffix.lower() in (".md", ".markdown"):
+                    fmt = "markdown"
+                elif args.output and args.output.suffix.lower() == ".json":
+                    fmt = "json"
+                elif args.output:
+                    fmt = "html"
+                else:
+                    fmt = "markdown"
+            if fmt in ("md", "markdown"):
+                out_text = render_report_markdown(data)
+            elif fmt == "json":
+                out_text = json.dumps(data, indent=2, ensure_ascii=False)
+            else:
+                out_text = render_report_html(data)
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(out_text, encoding="utf-8")
+                print(f"Wrote {fmt} executive telemetry report to {args.output}")
+            else:
+                print(out_text)
             return 0
 
         if args.command == "top":

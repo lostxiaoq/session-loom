@@ -1468,4 +1468,47 @@ def test_whatif_model_cost_simulator_and_mcp_tool(tmp_path: Path) -> None:
         assert mcp_rep["scenarios"][0]["model"] == "gpt-5-mini"
 
 
+def test_executive_telemetry_report_html_markdown_redaction_and_mcp(tmp_path: Path) -> None:
+    from session_loom.mcp_server import McpServer
+    from session_loom.report import build_report_data, render_report_html, render_report_markdown
+
+    with SessionStore(tmp_path / "report.db") as store:
+        samples = build_sample_sessions()
+        samples[0].title = "Leaked sk-ant-api03-SuperSecretKey1234567890 </script><script>alert(1)</script>"
+        for s in samples:
+            store.upsert_session(s)
+        store._conn.commit()
+
+        data = build_report_data(store)
+        assert data["stats"]["total_sessions"] == 6
+        assert len(data["projects"]) >= 4
+        assert len(data["whatif"]["scenarios"]) == 9
+
+        md = render_report_markdown(data)
+        assert "# AI Coding Telemetry Report" in md
+        assert "## Project Portfolio" in md
+        assert "## What-If Model Cost Simulator" in md
+        assert "sk-ant-api03-SuperSecretKey1234567890" not in md
+
+        html_doc = render_report_html(data)
+        assert "AI Coding Telemetry Report" in html_doc
+        assert "@media print" in html_doc
+        assert "</script><script>alert(1)</script>" not in html_doc
+        assert "sk-ant-api03-SuperSecretKey1234567890" not in html_doc
+
+        # 20th MCP tool: generate_telemetry_report
+        srv = McpServer(store, auto_sync=False)
+        resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {"name": "generate_telemetry_report", "arguments": {"format": "markdown"}},
+            }
+        )
+        assert resp is not None and not resp["result"]["isError"]
+        assert "# AI Coding Telemetry Report" in resp["result"]["content"][0]["text"]
+
+
+
 

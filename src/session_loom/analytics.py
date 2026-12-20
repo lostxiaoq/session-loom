@@ -20,14 +20,18 @@ def compute_analytics(
     store: SessionStore,
     *,
     agent: str | None = None,
+    project: str | None = None,
     since: str | None = None,
 ) -> dict[str, Any]:
-    """Compute cross-agent analytics across indexed sessions (optionally filtered by agent/since)."""
+    """Compute cross-agent analytics across indexed sessions (optionally filtered by agent/project/since)."""
     clauses: list[str] = []
     params: list[Any] = []
     if agent:
         clauses.append("agent = ?")
         params.append(agent)
+    if project:
+        clauses.append("project = ?")
+        params.append(project)
     cutoff = _parse_since_cutoff(since)
     if cutoff:
         clauses.append("updated_at >= ?")
@@ -278,6 +282,7 @@ def compute_waste_leaderboard(
     store: SessionStore,
     *,
     agent: str | None = None,
+    project: str | None = None,
     since: str | None = None,
     limit: int = 8,
     scan_limit: int = 120,
@@ -288,6 +293,9 @@ def compute_waste_leaderboard(
     if agent:
         clauses.append("agent = ?")
         params.append(agent)
+    if project:
+        clauses.append("project = ?")
+        params.append(project)
     cutoff = _parse_since_cutoff(since)
     if cutoff:
         clauses.append("updated_at >= ?")
