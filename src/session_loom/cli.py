@@ -25,6 +25,7 @@ from .exporter import (
     export_json,
     export_markdown,
     export_standalone_html,
+    redact_session_payload,
 )
 from .handoff import generate_handoff
 from .hooks import git_hooks_status, install_git_hooks, uninstall_git_hooks
@@ -40,6 +41,8 @@ from .store import SessionStore
 from .teleport import build_resume_plan, copy_to_clipboard
 from .tools_telemetry import compute_tool_telemetry, format_tool_telemetry_text
 from .top import build_top_snapshot, render_top_dashboard, should_use_color
+from .viewer import format_session_terminal
+from .viewer import should_use_color as viewer_use_color
 from .web import serve_ui
 
 
@@ -138,9 +141,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp_search.add_argument("--json", action="store_true")
 
     # show
-    sp_show = sub.add_parser("show", help="Display a session timeline in the terminal.")
-    sp_show.add_argument("session_id", help="Session ID or unique prefix.")
+    sp_show = sub.add_parser("show", help="Display a colorized session timeline in the terminal.")
+    sp_show.add_argument(
+        "session_id",
+        nargs="?",
+        default=None,
+        help="Session ID/prefix (omit with --latest to inspect the most recent session).",
+    )
+    sp_show.add_argument("--latest", action="store_true", help="Show the most recently updated session.")
+    sp_show.add_argument("--agent", choices=SUPPORTED_AGENTS, default=None, help="Filter --latest by agent.")
+    sp_show.add_argument("--project", default=None, help="Filter --latest by project.")
+    sp_show.add_argument("--turns", default=None, help="1-based inclusive turn range (e.g. 5, 2-8, 5-, -10).")
+    sp_show.add_argument("--role", choices=("user", "assistant", "tool", "system"), default=None, help="Filter turns by role.")
+    sp_show.add_argument("--tools-only", action="store_true", help="Only show turns that invoked tools.")
+    sp_show.add_argument("--errors-only", action="store_true", help="Only show turns/tool calls with errors.")
+    sp_show.add_argument("-v", "--verbose", action="store_true", help="Show redacted tool output previews for all calls.")
     sp_show.add_argument("--max-turns", type=int, default=30)
+    sp_show.add_argument("--color", action="store_true", help="Force ANSI colors.")
+    sp_show.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
     sp_show.add_argument("--no-redact", action="store_true")
     sp_show.add_argument("--json", action="store_true")
 
@@ -655,29 +673,40 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "show":
             _ensure_indexed(store, no_sync=args.no_sync)
-            sess = store.get_session(args.session_id)
+            sid = args.session_id
+            if not sid:
+                if not args.latest:
+                    print("Provide a session_id or pass --latest.", file=sys.stderr)
+                    return 2
+                recent = store.list_sessions(agent=args.agent, project=args.project, limit=1)
+                if not recent:
+                    print("No matching sessions found.", file=sys.stderr)
+                    return 1
+                sid = recent[0]["id"]
+            sess = store.get_session(sid)
             if sess is None:
-                print(f"Session not found: {args.session_id}", file=sys.stderr)
+                print(f"Session not found: {sid}", file=sys.stderr)
                 return 1
             if args.json:
-                print(json.dumps(sess.to_dict(), indent=2, ensure_ascii=False))
+                payload, _ = redact_session_payload(sess, redact=not args.no_redact)
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
                 return 0
-            clean = (lambda x: x) if args.no_redact else redact_str
-            print(f"{sess.id}  [{sess.agent}]  {clean(sess.title)}")
-            print(
-                f"Project: {sess.project}  Model: {sess.model or 'n/a'}  "
-                f"Turns: {sess.turn_count}  Tools: {sess.tool_call_count}  "
-                f"Tokens: {_fmt_tokens(sess.usage.total_tokens)}  "
-                f"Est. Cost: ${sess.estimated_cost_usd:.3f}"
-            )
-            print("-" * 78)
-            for t in sess.turns[: args.max_turns]:
-                print(f"\n#{t.index + 1} [{t.role.upper()}] {t.timestamp}")
-                if t.text:
-                    print(clean(t.text)[:1200])
-                for tc in t.tool_calls:
-                    flag = " [ERR]" if tc.is_error else ""
-                    print(f"  -> {tc.name}({clean(tc.arguments_preview)}){flag}")
+            try:
+                out = format_session_terminal(
+                    sess,
+                    turns_spec=args.turns,
+                    max_turns=args.max_turns,
+                    role=args.role,
+                    tools_only=args.tools_only,
+                    errors_only=args.errors_only,
+                    verbose=args.verbose,
+                    redact=not args.no_redact,
+                    color=viewer_use_color(force_color=args.color, no_color=args.no_color),
+                )
+            except ValueError as exc:
+                print(f"Invalid --turns range: {exc}", file=sys.stderr)
+                return 2
+            print(out)
             return 0
 
         if args.command == "handoff":

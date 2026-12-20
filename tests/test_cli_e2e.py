@@ -261,6 +261,17 @@ def test_cli_end_to_end_all_major_subcommands(tmp_path: Path, capsys) -> None:
     doc_vac = json.loads(capsys.readouterr().out)
     assert isinstance(doc_vac["compaction"], dict)
 
+    # show (--latest, --turns, --errors-only, and auto-redacted --json)
+    assert main([*base, "show", "--latest", "--agent", "claude", "--errors-only", "--no-color"]) == 0
+    show_err = capsys.readouterr().out
+    assert "[ERR]" in show_err
+    assert "Saved:" in show_err
+    assert main([*base, "show", "--latest", "--agent", "claude", "--json"]) == 0
+    show_js = json.loads(capsys.readouterr().out)
+    assert show_js["agent"] == "claude"
+    assert main([*base, "show", "--latest", "--turns", "bad-range"]) == 2
+    capsys.readouterr()
+
     # init (dry-run JSON check — safe, never mutates real home)
     assert main([*base, "init", "--json"]) == 0
     init_js = json.loads(capsys.readouterr().out)

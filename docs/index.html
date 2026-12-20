@@ -1888,47 +1888,7 @@ async function renderAnalytics() {
         <div id="budget-summary-line" style="font-family:var(--mono);font-size:11.5px;color:var(--text-2);margin-top:6px"></div>
       </div>
     </div>
-    ${renderActivityHeatmap(data.heatmap_days || data.by_day || [], data.active_days || (data.by_day || []).length, data.longest_streak_days || 0)}
-    ${renderDailyTrend(data.by_day || [])}
-    <div class="analytics-grid">
-      <div class="card">
-        <h3>By Agent (Click to Filter)</h3>
-        ${(data.by_agent||[]).map(a => `
-          <div class="bar-row clickable" data-filter-agent="${esc(a.agent)}" title="Click to filter sidebar to ${esc(a.agent)} sessions">
-            <span><strong style="color:${agentColor(a.agent)}">${esc(a.agent)}</strong></span>
-            <div class="bar-track"><div class="bar-fill" style="width:${(a.sessions/maxAg*100).toFixed(1)}%;background:${agentColor(a.agent)}"></div></div>
-            <span class="bar-val">${a.sessions} · $${a.estimated_cost_usd.toFixed(2)}</span>
-          </div>`).join('')}
-      </div>
-      <div class="card">
-        <h3>Top Projects (Click to Distill)</h3>
-        ${(data.by_project||[]).slice(0, 8).map(p => `
-          <div class="bar-row clickable" data-distill-proj="${esc(p.project)}" title="Click to distill AGENTS.md for ${esc(p.project)}">
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.project)}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${(p.sessions/maxPr*100).toFixed(1)}%;background:var(--accent)"></div></div>
-            <span class="bar-val">${p.sessions} · ${p.agents.length}ag</span>
-          </div>`).join('')}
-      </div>
-      <div class="card">
-        <h3>Most Edited Files (Click for Blame)</h3>
-        ${(data.top_edited_files||[]).slice(0, 8).map(f => `
-          <div class="bar-row clickable" data-blame-file="${esc(f.file)}" title="Click to see why ${esc(f.file)} changed across agents">
-            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.file.split('/').slice(-2).join('/'))}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${(f.sessions/maxFile*100).toFixed(1)}%;background:var(--ok)"></div></div>
-            <span class="bar-val">${f.sessions} sess</span>
-          </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}
-      </div>
-      <div class="card">
-        <h3>Friction &amp; Cost Hotspots (Click to Inspect)</h3>
-        ${(waste||[]).slice(0, 6).map(w => `
-          <div class="bar-row clickable" data-jump-sess="${esc(w.id)}" title="${esc(w.top_finding)}">
-            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong style="color:${w.grade==='A'?'var(--ok)':w.grade==='B'?'var(--accent)':'var(--warn)'}">[${esc(w.grade)}]</strong> ${esc(w.title.slice(0, 32))}</span>
-            <span style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(w.top_finding)}</span>
-            <span class="bar-val">$${(w.estimated_cost_usd||0).toFixed(2)}</span>
-          </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}
-      </div>
-    </div>
-    <div class="card" id="projects-card" style="margin-top:16px">
+    <div class="card" id="projects-card" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <h3 style="margin:0">Project Portfolio (Click to Filter)</h3>
@@ -1978,6 +1938,46 @@ async function renderAnalytics() {
             </div>`;
         }).join('');
       })()}
+    </div>
+    ${renderActivityHeatmap(data.heatmap_days || data.by_day || [], data.active_days || (data.by_day || []).length, data.longest_streak_days || 0)}
+    ${renderDailyTrend(data.by_day || [])}
+    <div class="analytics-grid">
+      <div class="card">
+        <h3>By Agent (Click to Filter)</h3>
+        ${(data.by_agent||[]).map(a => `
+          <div class="bar-row clickable" data-filter-agent="${esc(a.agent)}" title="Click to filter sidebar to ${esc(a.agent)} sessions">
+            <span><strong style="color:${agentColor(a.agent)}">${esc(a.agent)}</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(a.sessions/maxAg*100).toFixed(1)}%;background:${agentColor(a.agent)}"></div></div>
+            <span class="bar-val">${a.sessions} · $${a.estimated_cost_usd.toFixed(2)}</span>
+          </div>`).join('')}
+      </div>
+      <div class="card">
+        <h3>Top Projects (Click to Distill)</h3>
+        ${(data.by_project||[]).slice(0, 8).map(p => `
+          <div class="bar-row clickable" data-distill-proj="${esc(p.project)}" title="Click to distill AGENTS.md for ${esc(p.project)}">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.project)}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(p.sessions/maxPr*100).toFixed(1)}%;background:var(--accent)"></div></div>
+            <span class="bar-val">${p.sessions} · ${p.agents.length}ag</span>
+          </div>`).join('')}
+      </div>
+      <div class="card">
+        <h3>Most Edited Files (Click for Blame)</h3>
+        ${(data.top_edited_files||[]).slice(0, 8).map(f => `
+          <div class="bar-row clickable" data-blame-file="${esc(f.file)}" title="Click to see why ${esc(f.file)} changed across agents">
+            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.file.split('/').slice(-2).join('/'))}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(f.sessions/maxFile*100).toFixed(1)}%;background:var(--ok)"></div></div>
+            <span class="bar-val">${f.sessions} sess</span>
+          </div>`).join('') || '<span style="color:var(--muted)">No edited file records yet.</span>'}
+      </div>
+      <div class="card">
+        <h3>Friction &amp; Cost Hotspots (Click to Inspect)</h3>
+        ${(waste||[]).slice(0, 6).map(w => `
+          <div class="bar-row clickable" data-jump-sess="${esc(w.id)}" title="${esc(w.top_finding)}">
+            <span style="font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong style="color:${w.grade==='A'?'var(--ok)':w.grade==='B'?'var(--accent)':'var(--warn)'}">[${esc(w.grade)}]</strong> ${esc(w.title.slice(0, 32))}</span>
+            <span style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(w.top_finding)}</span>
+            <span class="bar-val">$${(w.estimated_cost_usd||0).toFixed(2)}</span>
+          </div>`).join('') || '<span style="color:var(--muted)">No hotspots detected.</span>'}
+      </div>
     </div>
     <div class="card" id="models-card" style="margin-top:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">

@@ -1390,3 +1390,37 @@ def test_html_gallery_bulk_export_and_demo_projects_card(tmp_path: Path) -> None
     assert 'id="projects-card"' in demo_html
     assert '"projects":' in demo_html
 
+
+def test_terminal_session_viewer_filters_colors_and_redaction() -> None:
+    import pytest
+
+    from session_loom.viewer import format_session_terminal, parse_turn_range
+
+    assert parse_turn_range("3") == (2, 3)
+    assert parse_turn_range("2-8") == (1, 8)
+    assert parse_turn_range("5-") == (4, None)
+    assert parse_turn_range("-10") == (0, 10)
+    with pytest.raises(ValueError):
+        parse_turn_range("0")
+    with pytest.raises(ValueError):
+        parse_turn_range("5-2")
+
+    samples = build_sample_sessions()
+    s = next(x for x in samples if x.id.startswith("claude:a91f4c20"))
+    s.turns[0].text += " leaked=sk-ant-api03-SuperSecretToken1234567890"
+
+    plain = format_session_terminal(s, color=False, redact=True)
+    assert "Cache:" in plain and "Saved:" in plain and "Edited:" in plain
+    assert "sk-ant-api03-SuperSecretToken1234567890" not in plain
+    assert "\x1b[" not in plain
+
+    colored = format_session_terminal(s, color=True, turns_spec="2-2", errors_only=True)
+    assert "\x1b[" in colored
+    assert "[ERR]" in colored
+    assert "#1 [USER]" not in colored
+
+    role_only = format_session_terminal(s, role="user", color=False)
+    assert "#1 [USER]" in role_only
+    assert "[ASSISTANT]" not in role_only
+
+

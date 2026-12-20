@@ -45,6 +45,7 @@
 - `session-loom prompts [-o prompts.md]`: Extract & categorize your highest-signal reusable prompts across all 16 agents (auto-redacted, zero LLM cost).
 - `session-loom commands [query] [--failed|--succeeded] [-o cmds.md]`: Search, deduplicate & audit auto-redacted shell commands executed across all 16 coding agents (aliases: `cmd`, `history`).
 - `session-loom tools [--failed] [--since 30d]`: Audit tool call volume, category mix, MCP server rollups & failure rates across all 16 coding agents.
+- `session-loom show [<id>|--latest] [--turns N-M] [--role user|assistant] [--tools-only|--errors-only] [-v]`: Colorized terminal session replay with cache metrics, edited files, error output previews, and auto-redacted `--json`.
 - `session-loom projects [--sort cost|tokens|sessions|recent|errors|savings] [--since 30d]`: Cross-agent project portfolio table with spend, prompt-cache savings, cache hit %, errors & active agents per repo.
 - `session-loom setup-mcp --apply` & `session-loom mcp`: Auto-register & run 18-tool stdio MCP server.
 - `session-loom doctor [--vacuum]`: Environment self-diagnostics across all 16 agent paths, index DB compaction, vault & retention shield.
